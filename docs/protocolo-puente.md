@@ -1,6 +1,7 @@
 # Protocolo del puente Home Assistant ↔ gateway (borrador, v1)
 
 > Borrador. La parte del gateway (`/ws/ha`) es la fase I0 del plan y aún no existe.
+> **Base: protocolo del gateway 5.0** (spec «Fogar Gateway 5.0» en el vault): `token` en el handshake, `protocol: 5`, scopes por aparato, API por competencias, todo en inglés y regla de extensión (se ignoran campos y tipos desconocidos; lo nuevo se añade sin romper).
 
 ## Principios
 
@@ -11,8 +12,8 @@
 
 ## Alta (HTTP, ya existe en el gateway)
 
-1. `GET <url>/.well-known/fogar-gateway` → `{"service": "fogar-gateway", "name", "version", "instance_id"}`.
-2. `POST <url>/pair` con `{"code", "name", "client_type": "ha", "output_mode": ["status"]}` → `201 {"client_id", "name", "client_key", "gateway"}`.
+1. `GET <url>/.well-known/fogar-gateway` → `{"service": "fogar-gateway", "version", "instance_id"}` (desde la 5.0 sin `name`).
+2. `POST <url>/pair` con `{"code", "name", "client_type": "ha", "output_mode": ["status"], "scopes": [...]}` (5.0: el aparato pide sus scopes; lo efectivo es lo pedido ∩ lo que aprueba el administrador) → `201 {"client_id", "name", "client_key", "gateway"}`.
 3. La integración guarda la URL y la `client_key` en su entrada de configuración.
 
 ## Sesión del puente (WebSocket, por implementar en el gateway)
@@ -22,17 +23,17 @@
 Primer mensaje de la integración (handshake):
 
 ```json
-{"client_key": "…", "protocol": 1, "ha_version": "2026.11.2", "integration_version": "0.1.0"}
+{"token": "…", "protocol": 5, "ha_version": "2026.11.2", "integration_version": "0.1.0"}
 ```
 
 Respuesta del gateway:
 
 ```json
-{"type": "ready", "gateway": "green-house", "version": "4.1.0", "protocol": 1}
+{"type": "ready", "gateway": "green-house", "version": "5.1.0", "protocol": 5}
 ```
 
 - Keepalive: el ping/pong de WebSocket. Además, el gateway puede mandar `{"type": "ping", "id"}` y la integración contesta `{"type": "pong", "id"}`.
-- Cierres: los mismos códigos que el protocolo de cliente (§13). 4010 o 4200 → la integración pide volver a emparejar (reauth). 4000–4899 → no reconecta sola. Cualquier otro → reconecta con backoff de 1 s a 60 s.
+- Cierres: los mismos códigos que el protocolo de cliente (§13), incluido 4003 (versión no soportada) y el nuevo de «falta permiso». 4010 o 4200 → la integración pide volver a emparejar (reauth). 4000–4899 → no reconecta sola. Cualquier otro → reconecta con backoff de 1 s a 60 s.
 
 ## Túnel de la API de Home Assistant (fase I2)
 
@@ -46,6 +47,16 @@ Propuesta: mensajes envoltorio con un canal.
 - El gateway habla el protocolo de Home Assistant (ids, `subscribe_events`, `call_service`, `config/*_registry/list`…) como si estuviera conectado directamente.
 - Pendiente: si se autentica la integración por el gateway (no viaja ningún token de HA, recomendado) o si se permite más de un túnel lógico por conexión.
 
-## Canal Fogar → Home Assistant (fase I4)
+## Permisos (5.0)
 
-Mensajes `{"type": "fogar", …}` para entidades de los clientes de Fogar, `notify` y eventos. Por diseñar.
+La integración es un **aparato del hogar** (se empareja con código, sin persona detrás). En la 5.0 un aparato del hogar llega como mucho a `conversations:*` y `home:read`; `home:admin` exige una persona. Por eso el puente necesita **un scope nuevo y propio**, que la regla de extensión permite añadir sin romper. Propuesta: `homeassistant:bridge`, solo concedible a aparatos `client_type: "ha"` y aprobado por un administrador al abrir el código. Pendiente de decidir.
+
+## Canal Fogar → Home Assistant (fase I4): reutilizar la 5.0
+
+En vez de inventar un canal propio dentro del puente, la integración usa las puertas que ya trae la 5.0:
+
+- **Agente de conversación de Assist** → `POST /v1/chat/completions` con `X-Fogar-Conversation` (necesita `conversations:write`). Lo que se diga desde HA lo ven los demás aparatos de esa conversación.
+- **Avisos y eventos de Fogar en HA** → `GET /events` (SSE, `conversations:read`): la integración los convierte en eventos y entidades de HA.
+- **Entidades de los aparatos de Fogar** → `GET /home/devices` (`home:read`).
+
+El WebSocket `/ws/ha` queda solo para el túnel de la API de Home Assistant.

@@ -33,8 +33,9 @@ class InvalidCode(FogarError):
 class GatewayInfo:
     """Lo que publica `/.well-known/fogar-gateway`."""
 
-    name: str
     version: str
+    # Desde la 5.0 `/.well-known` ya no publica el nombre: llega en la respuesta de /pair.
+    name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,8 @@ async def async_get_gateway_info(
         raise NotAFogarGateway from err
     if not isinstance(data, dict) or data.get("service") != "fogar-gateway":
         raise NotAFogarGateway
-    return GatewayInfo(name=str(data.get("name") or "Fogar"), version=str(data.get("version", "")))
+    name = data.get("name")
+    return GatewayInfo(version=str(data.get("version", "")), name=str(name) if name else None)
 
 
 async def async_pair(

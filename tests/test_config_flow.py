@@ -20,7 +20,7 @@ async def test_full_flow(hass: HomeAssistant) -> None:
     )
     assert result["step_id"] == "user"
 
-    with patch(INFO, return_value=GatewayInfo(name="green-house", version="4.0.0")):
+    with patch(INFO, return_value=GatewayInfo(version="5.0.0")):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {CONF_URL: "green-house"}
         )

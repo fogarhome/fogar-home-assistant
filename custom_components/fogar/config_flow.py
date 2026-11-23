@@ -6,6 +6,8 @@ from collections.abc import Mapping
 import logging
 from typing import Any
 
+from urllib.parse import urlsplit
+
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
@@ -56,7 +58,7 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "not_fogar"
             else:
                 self._url = url
-                self._gateway_name = info.name
+                self._gateway_name = info.name or urlsplit(url).hostname or "Fogar"
                 return await self.async_step_pair()
         return self.async_show_form(
             step_id="user", data_schema=STEP_USER_SCHEMA, errors=errors

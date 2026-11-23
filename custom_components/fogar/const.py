@@ -19,7 +19,8 @@ PAIR_PATH = "/pair"
 # Endpoint del puente en el gateway (fase I0 del plan, aún por implementar allí).
 BRIDGE_PATH = "/ws/ha"
 
-PROTOCOL_VERSION = 1
+# Versión de protocolo del gateway 5.0 (obligatoria en el handshake; 4003 si no coincide).
+PROTOCOL_VERSION = 5
 
 # Reconexión con backoff creciente (segundos).
 BACKOFF_INITIAL = 1.0

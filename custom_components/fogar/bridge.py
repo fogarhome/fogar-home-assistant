@@ -130,7 +130,7 @@ class FogarBridge:
 
     def _handshake(self) -> dict[str, Any]:
         return {
-            "client_key": self._client_key,
+            "token": self._client_key,  # 5.0: el campo se llama token
             "protocol": PROTOCOL_VERSION,
             "ha_version": HA_VERSION,
             "integration_version": self._integration_version,
