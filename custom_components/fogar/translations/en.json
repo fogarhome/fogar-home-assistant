@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to your Fogar gateway",
+        "description": "Address of the Fogar gateway, at home or on a server: `host`, `host:port` or a full URL (https://…).",
+        "data": { "url": "Gateway address" }
+      },
+      "pair": {
+        "title": "Pair with {gateway}",
+        "description": "Open a pairing code on the gateway (`fogar-gw pair` or the web panel) and type it here.",
+        "data": { "code": "Pairing code" }
+      }
+    },
+    "error": {
+      "invalid_url": "That address is not valid.",
+      "cannot_connect": "Could not reach the gateway.",
+      "not_fogar": "That address does not answer as a Fogar gateway.",
+      "code_format": "The code has 6 digits.",
+      "invalid_code": "Invalid, expired or already used code. If you are sure it was right, open a new one."
+    },
+    "abort": {
+      "single_instance_allowed": "Home Assistant is already connected to a Fogar gateway.",
+      "reauth_successful": "Paired again."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connection": { "name": "Gateway connection" }
+    }
+  }
+}

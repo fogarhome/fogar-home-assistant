@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Conectar con tu gateway de Fogar",
+        "description": "Dirección del gateway de Fogar, en casa o en un servidor: `host`, `host:puerto` o una URL completa (https://…).",
+        "data": { "url": "Dirección del gateway" }
+      },
+      "pair": {
+        "title": "Emparejar con {gateway}",
+        "description": "Abre un código de emparejamiento en el gateway (`fogar-gw pair` o el panel web) y escríbelo aquí.",
+        "data": { "code": "Código de emparejamiento" }
+      }
+    },
+    "error": {
+      "invalid_url": "Esa dirección no es válida.",
+      "cannot_connect": "No se llega al gateway.",
+      "not_fogar": "Esa dirección no responde como un gateway de Fogar.",
+      "code_format": "El código tiene 6 cifras.",
+      "invalid_code": "Código inválido, caducado o ya usado. Si estás seguro de que era correcto, abre otro."
+    },
+    "abort": {
+      "single_instance_allowed": "Home Assistant ya está conectado a un gateway de Fogar.",
+      "reauth_successful": "Emparejado de nuevo."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connection": { "name": "Conexión con el gateway" }
+    }
+  }
+}
