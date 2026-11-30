@@ -1,4 +1,4 @@
-"""Diagnósticos (sin la clave del cliente)."""
+"""Diagnósticos (sin el token del aparato)."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from . import FogarConfigEntry
-from .const import CONF_CLIENT_KEY
+from .const import CONF_TOKEN
 
-TO_REDACT = {CONF_CLIENT_KEY}
+TO_REDACT = {CONF_TOKEN}
 
 
 async def async_get_config_entry_diagnostics(

@@ -17,7 +17,8 @@
       "cannot_connect": "No se llega al gateway.",
       "not_fogar": "Esa dirección no responde como un gateway de Fogar.",
       "code_format": "El código tiene 6 cifras.",
-      "invalid_code": "Código inválido, caducado o ya usado. Si estás seguro de que era correcto, abre otro."
+      "invalid_code": "Código inválido, caducado o ya usado. Si estás seguro de que era correcto, abre otro.",
+      "gateway_too_old": "El gateway es anterior a Fogar 5.0. Actualízalo y vuelve a intentarlo."
     },
     "abort": {
       "single_instance_allowed": "Home Assistant ya está conectado a un gateway de Fogar.",
