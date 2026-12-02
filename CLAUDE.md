@@ -1,0 +1,70 @@
+# CLAUDE.md
+
+Guía para Claude Code en este repo: la integración `fogar` de Home Assistant (custom component, HACS). Une un Home Assistant con un gateway de Fogar ([fogarhome/fogar-gateway](https://github.com/fogarhome/fogar-gateway)).
+
+## Dónde está cada cosa
+
+- **El contrato con el gateway**: [`docs/protocolo-puente.md`](docs/protocolo-puente.md) dice lo que hace la integración. La fuente de verdad es `docs/client-protocol.md` §17 de fogar-gateway, en la rama `feature/home-assistant`. Si no coinciden, manda §17.
+- **El trabajo**: las issues de GitHub de este repo (#2 a #9, una por pieza, con su «Hecho cuando»).
+- **Roadmap, fases, decisiones y estado**: en Obsidian, carpeta `Producto Jota/fogar-home-assistant/` (ficha `fogar-home-assistant`, prefijo `FHA`, roadmap `FHA Roadmap`). Lo que ofrece el gateway está resumido en `FHA Lo que ofrece el gateway`. El plan general de la integración con HA vive en el gateway: `JGW Plan 2026-11-23 - Integración con Home Assistant`.
+- **El código del gateway**, para consultarlo: `~/fogar-gateway-ha` en green-house (worktree de `feature/home-assistant`). Los módulos del puente son `api/ha_routes.py`, `services/ha_link.py`, `services/ha/` (`tunnel.py`, `client.py`, `home.py`, `model.py`, `actions.py`, `policy.py`) y `api/ha_home_routes.py` / `api/ha_control_routes.py`.
+
+## Orden de trabajo
+
+1. **PR #1** (`fix/pair-token-5x`): emparejar con el `token` de la 5.x. Va primero; lo demás se apila encima.
+2. **#2** (I0): pedir `homeassistant:bridge`, 4011 y 4201. Con esto el sensor de conexión pasa a «conectado».
+3. **#3** (I2): usuario de sistema «Fogar». Tiene una decisión abierta: conexión por red o en proceso.
+4. **#4** (I2): el túnel. Desbloquea la prueba en vivo del gateway (I2 e I3).
+5. **#5** (I3): interruptor para cortar el túnel. El `reason` ya está fijado: `disabled`.
+6. **#6, #7** (I4), **#8** (I4, espera un endpoint nuevo del gateway) y **#9** (I5, espera el mDNS del gateway).
+
+## Comandos
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements_test.txt      # pytest-homeassistant-custom-component (trae HA)
+pytest                                     # pytest.ini: asyncio_mode = auto
+```
+
+El CI (`.github/workflows/ci.yml`) pasa `hassfest`, la validación de HACS y `pytest` con Python 3.13. Pásalos antes de abrir una PR.
+
+## Entorno de desarrollo en green-house
+
+- **Este repo**: `~/fogar-home-assistant`.
+- **Gateway de desarrollo** (con `/ws/ha`, de `feature/home-assistant`):
+  - código en `~/fogar-gateway-ha`, base de datos y configuración en `~/.fogar-gateway-ha`;
+  - escucha en el **puerto 8024** (`0.0.0.0`), en la sesión de tmux `fogar-ha`, con el log en `~/.fogar-gateway-ha/gateway.log`;
+  - voz apagada (`STT_PROVIDER=off`, `TTS_PROVIDER=off`) y sin OpenClaw: `/ready` dice `unavailable`, pero `/ws/ha` no depende de OpenClaw.
+- **El gateway de producción** (puerto 8004, servicio `fogar-gateway`) corre `main` y **no tiene `/ws/ha`**: no lo uses para la integración. El del puerto 8014 (`fogar-prueba`) es de otra cosa: no lo toques.
+
+```bash
+# Código para dar de alta la integración en el gateway de desarrollo
+cd ~/fogar-gateway-ha && FOGAR_GATEWAY_HOME=~/.fogar-gateway-ha .venv/bin/fogar-gw --url http://127.0.0.1:8024 pair --type ha
+
+# Estado del puente y de la copia de la casa
+FOGAR_GATEWAY_HOME=~/.fogar-gateway-ha .venv/bin/fogar-gw --url http://127.0.0.1:8024 status
+
+# Reiniciar el gateway de desarrollo tras actualizar la rama
+tmux kill-session -t fogar-ha
+cd ~/fogar-gateway-ha && git pull && uv sync --extra dev
+tmux new-session -d -s fogar-ha "cd ~/fogar-gateway-ha && FOGAR_GATEWAY_HOME=~/.fogar-gateway-ha .venv/bin/uvicorn fogar_gateway.main:app --host 0.0.0.0 --port 8024 --ws-max-size 1048576 2>&1 | tee ~/.fogar-gateway-ha/gateway.log"
+```
+
+Desde Home Assistant, la URL del gateway de desarrollo es `http://192.168.1.19:8024` (LAN) o `http://100.109.57.116:8024` (tailnet).
+
+**Sin un Home Assistant real en green-house.** Los tests usan el `hass` de `pytest-homeassistant-custom-component`. Para la prueba en vivo (el «Hecho cuando» de #4) hace falta un HA que llegue al 8024. Pregunta a Sito cuál usar antes de levantar uno.
+
+## Reglas que no se rompen
+
+- **Ningún token sale de donde vive.** El `token` del gateway (`fgr_…`) y los tokens de HA del usuario «Fogar» nunca van al log, a los diagnósticos ni a Obsidian, tampoco como prefijo. Para correlacionar, el `client_id`.
+- **El túnel es transparente.** Los `id` del gateway se reenvían sin tocar; nunca se reenvía `auth*`; por la conexión del túnel no va nada propio; los trozos se cortan por caracteres, nunca por bytes.
+- **El contenido de HA no va al log.** Nombres, estados y atributos que pasan por el túnel nunca van por encima de DEBUG, y en DEBUG solo tipo, `id` y longitud.
+- **La integración no decide sobre el control.** El catálogo de acciones y la política viven en el gateway. Aquí no se filtran órdenes por contenido; lo único que se hace es cortar el túnel entero (interruptor, #5).
+- **Los cierres 4000–4899 no reconectan.** 4010 y 4200 piden reauth. 4011 crea una *repair issue*. 4201 deja el log claro. El resto reconecta con espera de 1 s a 60 s.
+- **Si algo del gateway no cuadra con §17, no lo arregles aquí con un apaño:** abre una issue en fogar-gateway o avisa a Sito.
+
+## Sincronización con Obsidian
+
+Igual que en fogar-gateway. Al empezar una issue se lee su nota `FHA-<n> …` y se contrasta con `gh issue view <n>`. Al empezar, abrir PR y mergear, se actualizan su `status`, su `synced` y la tabla de `FHA Roadmap`. Las decisiones van a `Decisiones/FHA Decisión - Tema`. Al terminar la sesión, una línea en `Actividad IA` del diario. Si Obsidian o el MCP fallan, no reintentes en bucle: dilo.
+
+Commit y push solo cuando Sito lo pida.
