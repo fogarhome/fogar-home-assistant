@@ -11,18 +11,15 @@ Guía para Claude Code en este repo: la integración `fogar` de Home Assistant (
 
 ## Orden de trabajo
 
-1. **PR #1** (`fix/pair-token-5x`): emparejar con el `token` de la 5.x. Va primero; lo demás se apila encima.
-2. **#2** (I0): pedir `homeassistant:bridge`, 4011 y 4201. Con esto el sensor de conexión pasa a «conectado».
-3. **#3** (I2): usuario de sistema «Fogar». Tiene una decisión abierta: conexión por red o en proceso.
-4. **#4** (I2): el túnel. Desbloquea la prueba en vivo del gateway (I2 e I3).
-5. **#5** (I3): interruptor para cortar el túnel. El `reason` ya está fijado: `disabled`.
-6. **#6, #7** (I4), **#8** (I4, espera un endpoint nuevo del gateway) y **#9** (I5, espera el mDNS del gateway).
+Hechas y en `main`: I1 (#2), I2 (#3 usuario «Fogar», #4 túnel) e I3 (#5 interruptor). Decisión tomada: el túnel conecta con HA por red, a loopback.
+
+Lo que queda: **#6, #7** (I4), **#8** (I4, espera un endpoint nuevo del gateway) y **#9** (I5, espera el mDNS del gateway).
 
 ## Comandos
 
 ```bash
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements_test.txt      # pytest-homeassistant-custom-component (trae HA)
+uv venv --python 3.13 .venv && . .venv/bin/activate
+uv pip install -r requirements_test.txt      # pytest-homeassistant-custom-component (trae HA)
 pytest                                     # pytest.ini: asyncio_mode = auto
 ```
 
@@ -52,7 +49,14 @@ tmux new-session -d -s fogar-ha "cd ~/fogar-gateway-ha && FOGAR_GATEWAY_HOME=~/.
 
 Desde Home Assistant, la URL del gateway de desarrollo es `http://192.168.1.19:8024` (LAN) o `http://100.109.57.116:8024` (tailnet).
 
-**Sin un Home Assistant real en green-house.** Los tests usan el `hass` de `pytest-homeassistant-custom-component`. Para la prueba en vivo (el «Hecho cuando» de #4) hace falta un HA que llegue al 8024. Pregunta a Sito cuál usar antes de levantar uno.
+**Home Assistant de pruebas en green-house** (desechable, para las pruebas en vivo): configuración en `~/.fogar-ha-prueba` con `custom_components` enlazado a este repo, puerto 8125, sesión de tmux `fogar-ha-prueba` y log en `~/.fogar-ha-prueba/hass.log`. Está emparejado con el gateway de desarrollo. Tras cambiar código, reinícialo:
+
+```bash
+tmux kill-session -t fogar-ha-prueba
+tmux new-session -d -s fogar-ha-prueba "cd ~/fogar-home-assistant && .venv/bin/hass -c ~/.fogar-ha-prueba 2>&1 | tee ~/.fogar-ha-prueba/hass.log"
+```
+
+El venv se crea con `uv venv --python 3.13 .venv` (con el Python 3.12 del sistema, pip instala un HA viejo y falla un test). El CI de GitHub no corre mientras Actions siga sin facturación: pasa `pytest` y `ruff check .` en local.
 
 ## Reglas que no se rompen
 

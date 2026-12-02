@@ -1,0 +1,63 @@
+"""Interruptor que corta el túnel desde Home Assistant (I3, issue #5)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from . import FogarConfigEntry
+from .const import CONF_TUNNEL_ENABLED, DOMAIN
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: FogarConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    async_add_entities([FogarTunnelSwitch(entry)])
+
+
+class FogarTunnelSwitch(SwitchEntity):
+    """Apagado, Fogar no ve ni controla la casa. El puente con el gateway sigue abierto."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "tunnel"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_should_poll = False
+
+    def __init__(self, entry: FogarConfigEntry) -> None:
+        self._entry = entry
+        self._bridge = entry.runtime_data
+        self._attr_unique_id = f"{entry.entry_id}_tunnel"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+
+    @property
+    def is_on(self) -> bool:
+        return self._bridge.tunnel_enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._set(False)
+
+    async def _set(self, enabled: bool) -> None:
+        # En las opciones de la entrada y no con RestoreEntity: se sabe antes de arrancar
+        # el puente, así el túnel no se abre ni un instante tras reiniciar apagado.
+        self.hass.config_entries.async_update_entry(
+            self._entry, options={**self._entry.options, CONF_TUNNEL_ENABLED: enabled}
+        )
+        await self._bridge.async_set_tunnel_enabled(enabled)
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, self._bridge.signal, self.async_write_ha_state
+            )
+        )

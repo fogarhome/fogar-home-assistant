@@ -35,6 +35,11 @@
       "connection": {
         "name": "Gateway connection"
       }
+    },
+    "switch": {
+      "tunnel": {
+        "name": "Fogar access to the home"
+      }
     }
   },
   "issues": {

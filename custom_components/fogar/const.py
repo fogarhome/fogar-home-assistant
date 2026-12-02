@@ -14,6 +14,8 @@ CONF_SCOPES = "scopes"
 # Clave de las entradas creadas antes de la 5.0; solo la usa la migración.
 LEGACY_CONF_CLIENT_KEY = "client_key"
 CONF_GATEWAY_NAME = "gateway_name"
+# Opción de la entrada: el interruptor que corta el túnel (issue #5). Por defecto, abierto.
+CONF_TUNNEL_ENABLED = "tunnel_enabled"
 # Id del usuario de sistema «Fogar» de HA. Solo el id: los tokens los guarda el auth de HA.
 CONF_HA_USER_ID = "ha_user_id"
 
