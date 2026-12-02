@@ -11,9 +11,9 @@ Guía para Claude Code en este repo: la integración `fogar` de Home Assistant (
 
 ## Orden de trabajo
 
-Hechas y en `main`: I1 (#2), I2 (#3 usuario «Fogar», #4 túnel) e I3 (#5 interruptor). Decisión tomada: el túnel conecta con HA por red, a loopback.
+Hechas y en `main`: I1 (#2), I2 (#3 usuario «Fogar», #4 túnel), I3 (#5 interruptor) y de la I4, #6 (aparatos y eventos) y #7 (agente de conversación). Decisión tomada: el túnel conecta con HA por red, a loopback.
 
-Lo que queda: **#6, #7** (I4), **#8** (I4, espera un endpoint nuevo del gateway) y **#9** (I5, espera el mDNS del gateway).
+Lo que queda espera al gateway: **#8** (`notify`, falta el endpoint) y **#9** (falta el anuncio mDNS).
 
 ## Comandos
 
@@ -49,7 +49,7 @@ tmux new-session -d -s fogar-ha "cd ~/fogar-gateway-ha && FOGAR_GATEWAY_HOME=~/.
 
 Desde Home Assistant, la URL del gateway de desarrollo es `http://192.168.1.19:8024` (LAN) o `http://100.109.57.116:8024` (tailnet).
 
-**Home Assistant de pruebas en green-house** (desechable, para las pruebas en vivo): configuración en `~/.fogar-ha-prueba` con `custom_components` enlazado a este repo, puerto 8125, sesión de tmux `fogar-ha-prueba` y log en `~/.fogar-ha-prueba/hass.log`. Está emparejado con el gateway de desarrollo. Tras cambiar código, reinícialo:
+**Home Assistant de pruebas en green-house** (desechable, para las pruebas en vivo): configuración en `~/.fogar-ha-prueba` con `custom_components` enlazado a este repo, puerto 8125, sesión de tmux `fogar-ha-prueba` y log en `~/.fogar-ha-prueba/hass.log`. Está emparejado con el gateway de desarrollo. `bash ~/.fogar-ha-prueba/token.sh` da un access token de su dueño desechable (`prueba`) para llamar a su API. Tras cambiar código, reinícialo:
 
 ```bash
 tmux kill-session -t fogar-ha-prueba
