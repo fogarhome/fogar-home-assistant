@@ -83,18 +83,18 @@ class FogarDeviceSensor(CoordinatorEntity[DataUpdateCoordinator[dict]], BinarySe
     """Un aparato de Fogar: encendido si está activo en el gateway.
 
     `GET /home/devices` no dice si está conectado ahora: da `is_active` y `last_seen_at`.
+    Por eso no es un sensor de conexión: decir «conectado» sería mentir.
     """
 
     _attr_has_entity_name = True
-    _attr_name = None
-    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_translation_key = "device_active"
 
     def __init__(
         self, coordinator: DataUpdateCoordinator[dict], entry_id: str, device_id: str
     ) -> None:
         super().__init__(coordinator)
         self._device_id = device_id
-        self._attr_unique_id = f"device_{device_id}_connection"
+        self._attr_unique_id = f"device_{device_id}_active"
         device = coordinator.data[device_id]
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, device_id)},

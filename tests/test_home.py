@@ -129,7 +129,7 @@ async def setup(hass: HomeAssistant, gateway):
 
 def _sensor(hass: HomeAssistant, device_id: str) -> str | None:
     return er.async_get(hass).async_get_entity_id(
-        "binary_sensor", DOMAIN, f"device_{device_id}_connection"
+        "binary_sensor", DOMAIN, f"device_{device_id}_active"
     )
 
 
@@ -144,7 +144,7 @@ async def test_devices_become_ha_devices(hass: HomeAssistant, gateway, setup) ->
 
     state = hass.states.get(_sensor(hass, "c-mac"))
     assert state.state == "on"
-    assert state.attributes["device_class"] == "connectivity"
+    assert "device_class" not in state.attributes  # no es un sensor de conexión
     assert state.attributes["last_seen"] == "2026-12-01T09:30:00"
     assert hass.states.get(_sensor(hass, "c-cocina")).state == "off"
 

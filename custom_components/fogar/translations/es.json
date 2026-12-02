@@ -34,6 +34,9 @@
     "binary_sensor": {
       "connection": {
         "name": "Conexión con el gateway"
+      },
+      "device_active": {
+        "name": "Activo"
       }
     },
     "switch": {
