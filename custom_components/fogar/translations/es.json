@@ -35,6 +35,11 @@
       "connection": {
         "name": "Conexión con el gateway"
       }
+    },
+    "switch": {
+      "tunnel": {
+        "name": "Acceso de Fogar a la casa"
+      }
     }
   },
   "issues": {

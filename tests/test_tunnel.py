@@ -262,3 +262,43 @@ async def test_without_token_provider_there_is_no_tunnel(
     assert ha.connections == 0
     assert bridge.tunnel_state == "closed"
     await bridge.stop()
+
+
+async def test_disable_closes_with_disabled_and_does_not_retry(
+    hass: HomeAssistant, ha, gateway, make_bridge
+) -> None:
+    bridge = make_bridge(gateway)
+    assert (await _next(gateway))["type"] == "ha_ws_opened"
+
+    await bridge.async_set_tunnel_enabled(False)
+
+    assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "disabled"}
+    await _until(lambda: ha.closed == 1)
+    assert bridge.tunnel_state == "disabled"
+    await asyncio.sleep(0.1)  # varias esperas de reintento (0,01 s): no reabre
+    assert ha.connections == 1
+    assert bridge.connected  # el puente con el gateway sigue
+
+
+async def test_enable_reopens(hass: HomeAssistant, ha, gateway, make_bridge) -> None:
+    bridge = make_bridge(gateway)
+    assert (await _next(gateway))["type"] == "ha_ws_opened"
+    await bridge.async_set_tunnel_enabled(False)
+    assert (await _next(gateway))["reason"] == "disabled"
+
+    await bridge.async_set_tunnel_enabled(True)
+
+    assert (await _next(gateway))["type"] == "ha_ws_opened"
+    assert bridge.tunnel_state == "open"
+
+
+async def test_ready_while_disabled_says_disabled_again(
+    hass: HomeAssistant, ha, gateway, make_bridge
+) -> None:
+    """Sin el aviso, el gateway daría la casa por `disconnected` en vez de cortada."""
+    bridge = make_bridge(gateway)
+    bridge.tunnel_enabled = False  # antes de que el puente llegue a conectar
+    assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "disabled"}
+    await gateway.ws.close(code=1012)
+    assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "disabled"}
+    assert ha.connections == 0

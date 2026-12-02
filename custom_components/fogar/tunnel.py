@@ -79,9 +79,9 @@ class HaTunnel:
         )
 
     async def stop(self) -> None:
-        """Cierra la conexión interna sin avisar al gateway (el puente ya no está).
+        """Cierra la conexión interna sin avisar al gateway.
 
-        El interruptor de la issue #5 parará aquí y luego mandará `ha_ws_closed` `disabled`.
+        Lo usa el puente al caer y el interruptor, que después manda `ha_ws_closed` `disabled`.
         """
         if self._task:
             self._task.cancel()

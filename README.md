@@ -2,8 +2,8 @@
 
 Integración de Home Assistant que une tu casa con un [gateway de Fogar](https://github.com/fogarhome/fogar-gateway), esté el gateway en casa o en un servidor.
 
-> En desarrollo (fase I1): alta, emparejamiento y conexión. Todavía no da control del hogar.
-> El puente (`/ws/ha`) solo existe en la rama `feature/home-assistant` de fogar-gateway (I0, I2 e I3 hechas, sin publicar). Contra un gateway publicado (5.1.x), el alta funciona pero el sensor de conexión se queda en «desconectado».
+> En desarrollo (fases I1 a I3 hechas): alta, puente, túnel de la API de Home Assistant e interruptor para cortarlo. El control de la casa lo decide el gateway.
+> El puente (`/ws/ha`) solo existe en la rama `feature/home-assistant` de fogar-gateway (I0, I2 e I3 hechas, sin publicar). Contra un gateway publicado (5.1.x), el alta avisa de que el código no da permiso para el puente.
 
 ## Cómo funciona
 
@@ -23,9 +23,9 @@ Integración de Home Assistant que une tu casa con un [gateway de Fogar](https:/
 
 | Fase | Qué | Integración | Gateway |
 |---|---|---|---|
-| I1 | Alta, emparejamiento, conexión saliente con reconexión, sensor de conexión y diagnósticos | Hecha; PR #1 (token de la 5.x) pendiente de mergear. Scope del puente y 4201 hechos (#2) | I0 hecha |
-| I2 | Usuario de sistema "Fogar" y túnel de la API WebSocket de Home Assistant | #3, #4 | Hecha |
-| I3 | Control desde el gateway e interruptor para cortar el túnel | #5 | Hecha (catálogo, política y registro viven en el gateway) |
+| I1 | Alta, emparejamiento, conexión saliente con reconexión, sensor de conexión y diagnósticos | Hecha (#2) | I0 hecha |
+| I2 | Usuario de sistema "Fogar" y túnel de la API WebSocket de Home Assistant | Hecha (#3, #4) | Hecha |
+| I3 | Control desde el gateway e interruptor para cortar el túnel | Hecha (#5): interruptor «Acceso de Fogar a la casa» | Hecha (catálogo, política y registro viven en el gateway) |
 | I4 | Clientes de Fogar como entidades, Assist, `notify` y eventos | #6, #7, #8 | `notify` sin endpoint |
 | I5 | Descubrimiento automático (zeroconf) y publicación en HACS | #9 | Falta el anuncio mDNS |
 

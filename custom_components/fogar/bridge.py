@@ -70,6 +70,8 @@ class FogarBridge:
         self.last_error: str | None = None
         self.last_close_code: int | None = None
         self.gateway_info: dict[str, Any] = {}
+        # Interruptor de HA (issue #5): apagado, no hay túnel aunque el puente siga.
+        self.tunnel_enabled = True
         # Sin proveedor del token de HA no hay túnel.
         self._tunnel = (
             HaTunnel(hass, token_provider, lambda: async_dispatcher_send(hass, self.signal))
@@ -79,8 +81,32 @@ class FogarBridge:
 
     @property
     def tunnel_state(self) -> str:
-        """`open`, `closed` o `auth_invalid` (HA rechazó al usuario «Fogar»)."""
-        return self._tunnel.state if self._tunnel else TUNNEL_CLOSED
+        """`open`, `closed`, `auth_invalid` (HA rechazó a «Fogar») o `disabled` (interruptor)."""
+        if not self._tunnel:
+            return TUNNEL_CLOSED
+        return self._tunnel.state if self.tunnel_enabled else "disabled"
+
+    async def async_set_tunnel_enabled(self, enabled: bool) -> None:
+        """El interruptor: corta el túnel entero o lo vuelve a abrir. El puente sigue."""
+        self.tunnel_enabled = enabled
+        ws = self._ws
+        if self._tunnel:
+            if not enabled:
+                # Primero parar: así el aviso no se cuela entre los trozos de un mensaje.
+                await self._tunnel.stop()
+            if self.connected and ws is not None and not ws.closed:
+                if enabled:
+                    self._tunnel.start(ws.send_str)
+                else:
+                    await self._send_disabled(ws)
+        async_dispatcher_send(self._hass, self.signal)
+
+    async def _send_disabled(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        try:
+            await ws.send_str(json.dumps({"type": "ha_ws_closed", "reason": "disabled"}))
+        except (aiohttp.ClientError, ConnectionError) as err:
+            # Se cayó el puente: se vuelve a avisar tras el siguiente `ready`.
+            _LOGGER.debug("No se pudo avisar del corte: %s", type(err).__name__)
 
     @property
     def tunnel_messages(self) -> int:
@@ -222,8 +248,11 @@ class FogarBridge:
             self.last_error = None
             ir.async_delete_issue(self._hass, DOMAIN, self._scope_issue_id)
             self._set_connected(True)
-            if self._tunnel:
+            if self._tunnel and self.tunnel_enabled:
                 self._tunnel.start(ws.send_str)
+            elif self._tunnel:
+                # Sin este aviso el gateway daría la casa por desconectada, no por cortada.
+                await self._send_disabled(ws)
         elif kind == "ha_ws" and self._tunnel and isinstance(data.get("payload"), dict):
             await self._tunnel.to_ha(data["payload"])
         else:

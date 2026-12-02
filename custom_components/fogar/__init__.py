@@ -10,12 +10,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.loader import async_get_integration
 
 from .bridge import FogarBridge
-from .const import CONF_SCOPES, CONF_TOKEN, CONF_URL, DOMAIN, LEGACY_CONF_CLIENT_KEY
+from .const import CONF_SCOPES, CONF_TOKEN, CONF_TUNNEL_ENABLED, CONF_URL, DOMAIN, LEGACY_CONF_CLIENT_KEY
 from .ha_user import async_get_access_token, async_remove_user
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SWITCH]
 
 type FogarConfigEntry = ConfigEntry[FogarBridge]
 
@@ -37,6 +37,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> boo
         _auth_failed,
         lambda: async_get_access_token(hass, entry),
     )
+    bridge.tunnel_enabled = entry.options.get(CONF_TUNNEL_ENABLED, True)
     entry.runtime_data = bridge
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     bridge.start()
