@@ -71,6 +71,8 @@ class HaTunnel:
     @callback
     def start(self, send: Callable[[str], Awaitable[None]]) -> None:
         """Abre el túnel; `send` escribe en el puente con el gateway."""
+        if self._task and not self._task.done():
+            return  # un `ready` repetido no abre un segundo túnel
         self._send = send
         self._task = self._hass.async_create_background_task(
             self._run(), "fogar_tunnel"
@@ -87,6 +89,8 @@ class HaTunnel:
                 await self._task
             except asyncio.CancelledError:
                 pass
+            except Exception as err:  # noqa: BLE001 - un fallo del túnel no tumba el puente
+                _LOGGER.error("El túnel terminó con un error: %s", type(err).__name__)
             self._task = None
         self._set_state(TUNNEL_CLOSED)
 

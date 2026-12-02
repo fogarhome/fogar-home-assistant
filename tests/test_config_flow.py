@@ -92,3 +92,26 @@ async def test_pair_without_bridge_scope_creates_no_entry(hass: HomeAssistant) -
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "missing_bridge_scope"}
     assert hass.config_entries.async_entries(DOMAIN) == []
+
+
+async def test_reauth_keeps_ha_user_id(hass: HomeAssistant) -> None:
+    """Reemparejar no puede perder el id del usuario «Fogar»: quedaría un admin huérfano."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        data={CONF_URL: "http://green-house:8004", CONF_TOKEN: "viejo", "ha_user_id": "u1"},
+    )
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "pair"
+    with (
+        patch(PAIR, return_value=Pairing("c1", "nuevo", "g", ("homeassistant:bridge",))),
+        patch(SETUP, return_value=True),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"code": "123456"}
+        )
+        await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_TOKEN] == "nuevo"
+    assert entry.data["ha_user_id"] == "u1"

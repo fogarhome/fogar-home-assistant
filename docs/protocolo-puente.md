@@ -68,6 +68,10 @@ Tras el `ready`, la integración abre una conexión con la API WebSocket de **su
 | integración → gateway | `{"type": "ha_ws", "payload": {…}}` | Cada mensaje de HA, tal cual |
 | integración → gateway | `{"type": "ha_ws_part", "data": "…", "last": false}` | Si el `ha_ws` serializado pasa de 1 MiB: se parte por **caracteres Unicode** (nunca por bytes), en trozos de como mucho **200 000** caracteres, el último con `last: true`, sin intercalar otro mensaje entre los trozos |
 
+**Cómo conecta con HA.** Por red, a `ws(s)://127.0.0.1:<puerto>/api/websocket`, con el puerto y el SSL de `hass.config.api`; con SSL no se verifica el certificado (es loopback). Así se reenvían los mismos mensajes que ve el gateway y no se tocan internals de HA. Límite conocido: si `http.server_host` no escucha en loopback, o hay certificado de cliente obligatorio, el túnel se queda en `unavailable`.
+
+**Usuario «Fogar».** Solo se guarda su id en la entrada, nunca un token. Si se borró, se desactivó o dejó de ser administrador, la integración lo recrea o lo repara sola. Se borra al quitar la integración.
+
 **Reglas**
 
 - **Nunca reenviar** `auth_required`, `auth` ni `auth_ok`.

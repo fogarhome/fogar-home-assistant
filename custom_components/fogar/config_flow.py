@@ -111,7 +111,8 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                         }
                         if self.source == "reauth":
                             return self.async_update_reload_and_abort(
-                                self._get_reauth_entry(), data=data
+                                # data_updates: conserva lo demás de la entrada (el id del usuario «Fogar»).
+                                self._get_reauth_entry(), data_updates=data
                             )
                         return self.async_create_entry(
                             title=pairing.gateway_name, data=data
