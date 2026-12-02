@@ -16,7 +16,7 @@ from .home import FogarHome
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.CONVERSATION, Platform.SWITCH]
 
 type FogarConfigEntry = ConfigEntry[FogarBridge]
 
