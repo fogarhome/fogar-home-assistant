@@ -12,6 +12,7 @@ from homeassistant.loader import async_get_integration
 from .bridge import FogarBridge
 from .const import CONF_SCOPES, CONF_TOKEN, CONF_TUNNEL_ENABLED, CONF_URL, DOMAIN, LEGACY_CONF_CLIENT_KEY
 from .ha_user import async_get_access_token, async_remove_user
+from .home import FogarHome
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,14 +39,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> boo
         lambda: async_get_access_token(hass, entry),
     )
     bridge.tunnel_enabled = entry.options.get(CONF_TUNNEL_ENABLED, True)
+    bridge.home = FogarHome(hass, entry)
     entry.runtime_data = bridge
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     bridge.start()
+    bridge.home.start()
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bool:
-    """Cierra el puente."""
+    """Cierra el puente y el flujo de eventos."""
+    await entry.runtime_data.home.stop()
     await entry.runtime_data.stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 

@@ -17,7 +17,10 @@ async def _setup(hass: HomeAssistant, options: dict) -> tuple[MockConfigEntry, s
         options=options,
     )
     entry.add_to_hass(hass)
-    with patch("custom_components.fogar.FogarBridge.start"):
+    with (
+        patch("custom_components.fogar.FogarBridge.start"),
+        patch("custom_components.fogar.FogarHome.start"),
+    ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     entity_id = er.async_get(hass).async_get_entity_id(

@@ -12,7 +12,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
@@ -39,6 +39,9 @@ from .const import (
     SIGNAL_CONNECTION_CHANGED,
 )
 from .tunnel import TUNNEL_CLOSED, HaTunnel
+
+if TYPE_CHECKING:
+    from .home import FogarHome
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,6 +75,8 @@ class FogarBridge:
         self.gateway_info: dict[str, Any] = {}
         # Interruptor de HA (issue #5): apagado, no hay túnel aunque el puente siga.
         self.tunnel_enabled = True
+        # Aparatos y eventos de Fogar (I4, `home.py`): los pone `async_setup_entry`.
+        self.home: FogarHome | None = None
         # Sin proveedor del token de HA no hay túnel.
         self._tunnel = (
             HaTunnel(hass, token_provider, lambda: async_dispatcher_send(hass, self.signal))
