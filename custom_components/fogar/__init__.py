@@ -15,7 +15,7 @@ from .ha_user import async_get_access_token, async_remove_user
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.CONVERSATION, Platform.SWITCH]
 
 type FogarConfigEntry = ConfigEntry[FogarBridge]
 
