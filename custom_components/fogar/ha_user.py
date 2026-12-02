@@ -57,10 +57,10 @@ async def async_remove_user(hass: HomeAssistant, entry: ConfigEntry) -> None:
             _LOGGER.info("Usuario de sistema «%s» borrado", USER_NAME)
 
 
-def user_info(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+async def async_user_info(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     """Estado del usuario para los diagnósticos. Nunca un token."""
-    # shortcut: AuthManager no tiene getter síncrono, se lee del almacén; cambiar si HA lo añade.
-    user = hass.auth._store._users.get(entry.data.get(CONF_HA_USER_ID))  # noqa: SLF001
+    user_id = entry.data.get(CONF_HA_USER_ID)
+    user = await hass.auth.async_get_user(user_id) if user_id else None
     return {
         "exists": user is not None,
         "id": user.id if user else None,

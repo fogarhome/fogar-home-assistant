@@ -11,7 +11,7 @@ from homeassistant.loader import async_get_integration
 
 from .bridge import FogarBridge
 from .const import CONF_SCOPES, CONF_TOKEN, CONF_URL, DOMAIN, LEGACY_CONF_CLIENT_KEY
-from .ha_user import async_remove_user
+from .ha_user import async_get_access_token, async_remove_user
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> boo
         entry.data[CONF_TOKEN],
         str(integration.version),
         _auth_failed,
+        lambda: async_get_access_token(hass, entry),
     )
     entry.runtime_data = bridge
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

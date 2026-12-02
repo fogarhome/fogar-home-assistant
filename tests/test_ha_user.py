@@ -9,7 +9,7 @@ from custom_components.fogar.const import CONF_HA_USER_ID, CONF_TOKEN, CONF_URL,
 from custom_components.fogar.ha_user import (
     async_get_access_token,
     async_remove_user,
-    user_info,
+    async_user_info,
 )
 
 
@@ -84,8 +84,8 @@ async def test_remove_sin_usuario_no_falla(hass: HomeAssistant) -> None:
 
 async def test_user_info_sin_token(hass: HomeAssistant) -> None:
     entry = _entry(hass)
-    assert user_info(hass, entry) == {"exists": False, "id": None, "is_admin": False}
+    assert await async_user_info(hass, entry) == {"exists": False, "id": None, "is_admin": False}
     token = await async_get_access_token(hass, entry)
-    info = user_info(hass, entry)
+    info = await async_user_info(hass, entry)
     assert info == {"exists": True, "id": entry.data[CONF_HA_USER_ID], "is_admin": True}
     assert token not in str(info)

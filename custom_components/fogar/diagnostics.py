@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 
 from . import FogarConfigEntry
 from .const import CONF_TOKEN
-from .ha_user import user_info
+from .ha_user import async_user_info
 
 TO_REDACT = {CONF_TOKEN}
 
@@ -19,12 +19,15 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     bridge = entry.runtime_data
     return {
-        "ha_user": user_info(hass, entry),
+        "ha_user": await async_user_info(hass, entry),
         "entry": async_redact_data(dict(entry.data), TO_REDACT),
         "bridge": {
             "connected": bridge.connected,
             "last_error": bridge.last_error,
             "last_close_code": bridge.last_close_code,
             "gateway": bridge.gateway_info,
+            # Del túnel, solo el estado y cuántos mensajes pasaron; nunca su contenido.
+            "tunnel": bridge.tunnel_state,
+            "tunnel_messages": bridge.tunnel_messages,
         },
     }
