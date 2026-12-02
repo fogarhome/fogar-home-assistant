@@ -39,6 +39,8 @@ async def test_pair_5x(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker)
     sent = aioclient_mock.mock_calls[0][2]
     assert sent["client_type"] == "ha"
     assert sent["scopes"] == list(REQUESTED_SCOPES)
+    assert "homeassistant:bridge" in sent["scopes"]
+    assert "home:control" not in sent["scopes"]  # la integración solo transporta
 
 
 async def test_pair_4x_gateway(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
