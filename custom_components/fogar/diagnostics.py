@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 
 from . import FogarConfigEntry
 from .const import CONF_TOKEN
+from .ha_user import user_info
 
 TO_REDACT = {CONF_TOKEN}
 
@@ -18,6 +19,7 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     bridge = entry.runtime_data
     return {
+        "ha_user": user_info(hass, entry),
         "entry": async_redact_data(dict(entry.data), TO_REDACT),
         "bridge": {
             "connected": bridge.connected,

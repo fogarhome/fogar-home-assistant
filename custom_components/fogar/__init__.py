@@ -11,6 +11,7 @@ from homeassistant.loader import async_get_integration
 
 from .bridge import FogarBridge
 from .const import CONF_SCOPES, CONF_TOKEN, CONF_URL, DOMAIN, LEGACY_CONF_CLIENT_KEY
+from .ha_user import async_remove_user
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +46,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bo
     """Cierra el puente."""
     await entry.runtime_data.stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> None:
+    """Al quitar la integración se borra el usuario «Fogar» y con él sus tokens."""
+    await async_remove_user(hass, entry)
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bool:
