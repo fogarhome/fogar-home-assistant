@@ -1,63 +1,96 @@
-# Protocolo del puente Home Assistant ↔ gateway (borrador, v1)
+# Protocolo del puente Home Assistant ↔ gateway
 
-> Borrador. La parte del gateway (`/ws/ha`) es la fase I0 del plan y aún no existe (comprobado en fogar-gateway 5.1.0). El alta por `/pair` sí funciona contra la 5.x.
-> **Base: protocolo del gateway 5.0** (spec «Fogar Gateway 5.0» en el vault): `token` en el handshake, `protocol: 5`, scopes por aparato, API por competencias, todo en inglés y regla de extensión (se ignoran campos y tipos desconocidos; lo nuevo se añade sin romper).
+> **La fuente de verdad es el gateway:** [`docs/client-protocol.md` §17](https://github.com/fogarhome/fogar-gateway/blob/feature/home-assistant/docs/client-protocol.md#17-puente-de-home-assistant-wsha) de fogar-gateway, en la rama `feature/home-assistant`. Este documento solo dice **qué tiene que hacer la integración**. Si no coinciden, manda §17. Si en vivo algo no cuadra con §17, se arregla allí o se abre una issue en fogar-gateway.
+
+## Dónde está cada cosa en el gateway (2026-12-02)
+
+| Fase del gateway | Qué da | Dónde está |
+|---|---|---|
+| I0 ([#457](https://github.com/fogarhome/fogar-gateway/issues/457)) | `/ws/ha`, scope `homeassistant:bridge`, una conexión por gateway (4201) | `feature/home-assistant` |
+| I2 ([#462](https://github.com/fogarhome/fogar-gateway/issues/462)) | Túnel `ha_ws`, copia viva de la casa, `/home/ha`, vista «Casa» | `feature/home-assistant` |
+| I3 ([#464](https://github.com/fogarhome/fogar-gateway/issues/464)) | Control (`call_service` por el túnel), `ha_ws_closed` con `reason: "disabled"` | `feature/home-assistant` |
+
+**Nada de esto está publicado todavía.** El gateway de producción (`main`, 5.1.x) no tiene `/ws/ha`. Para desarrollar, hay que usar un gateway de `feature/home-assistant` (ver `CLAUDE.md`, «Entorno de desarrollo»).
 
 ## Principios
 
-- **La conexión la abre siempre la integración**, hacia la URL del gateway, esté en casa o en una VPS.
-- Una sola conexión a Home Assistant por gateway.
-- El usuario de sistema "Fogar" en Home Assistant es **administrador por defecto**. El gateway filtra lo que puede hacer cada uno de sus usuarios según su rol.
-- El control total va por un **túnel de la API WebSocket nativa de Home Assistant**: no se reimplementa la API.
+- **La conexión la abre siempre la integración**, hacia la URL del gateway, esté en casa o en un servidor.
+- **Una sola conexión por gateway.** Si conecta otra, la anterior recibe 4201.
+- **El túnel no reimplementa la API de HA:** el gateway habla el protocolo WebSocket nativo de HA a través de la integración, como si estuviera conectado directamente.
+- **Ningún token de HA sale de HA:** ni al gateway, ni a los logs, ni a los diagnósticos.
+- **La integración no decide nada sobre el control.** Qué acciones existen, quién puede hacerlas y qué hay que confirmar lo decide el gateway (catálogo cerrado y política, I3). La integración reenvía y, como mucho, corta.
 
-## Alta (HTTP, ya existe en el gateway)
+## 1. Alta (HTTP)
 
-1. `GET <url>/.well-known/fogar-gateway` → `{"service": "fogar-gateway", "version", "instance_id"}` (desde la 5.0 sin `name`).
-2. `POST <url>/pair` con `{"code", "name", "client_type": "ha", "output_mode": ["status"], "scopes": ["conversations:read", "conversations:write", "home:read"]}` (5.0: el aparato pide sus scopes; lo efectivo es lo pedido ∩ lo que aprueba el administrador al abrir el código; un aparato del hogar llega como mucho a esos tres) → `201 {"client_id", "name", "token", "scopes", "gateway": {"name", "version"}}`.
-3. La integración guarda la URL, el `token` y los `scopes` concedidos en su entrada de configuración (versión 2 de la entrada; las de la versión 1 guardaban `client_key` y se migran solas).
-4. Si la respuesta trae `client_key` y no `token`, el gateway es anterior a la 5.0: el alta se para con el error «gateway_too_old».
+1. `GET <url>/.well-known/fogar-gateway` → `{"service": "fogar-gateway", "version", "instance_id"}`.
+2. `POST <url>/pair` con `{"code", "name", "client_type": "ha", "output_mode": ["status"], "scopes": [...]}` → `201 {"client_id", "name", "token", "scopes", "gateway": {"name", "version"}}`.
+   - Hay que pedir `conversations:read`, `conversations:write`, `home:read` y **`homeassistant:bridge`** (issue #2). El gateway concede lo pedido ∩ lo que aprobó el administrador al abrir el código; `fogar-gw pair --type ha` propone esos cuatro.
+   - Si `scopes` no trae `homeassistant:bridge`, no hay que crear la entrada: el puente cerraría con 4011. Hay que avisar de que el código se abra con `fogar-gw pair --type ha`.
+   - **No hay que pedir `home:control`.** Es para quien actúa sobre la casa a través del gateway; la integración solo transporta.
+3. Se guardan en la entrada (versión 2) la URL, el `token` y los `scopes` concedidos. Si la respuesta trae `client_key` y no `token`, el gateway es anterior a la 5.0 (`gateway_too_old`).
 
-## Sesión del puente (WebSocket, por implementar en el gateway)
+## 2. Conexión `/ws/ha`
 
-`ws(s)://<host>/ws/ha`
-
-Primer mensaje de la integración (handshake):
-
-```json
-{"token": "…", "protocol": 5, "ha_version": "2026.11.2", "integration_version": "0.1.0"}
-```
-
-Respuesta del gateway:
+Primer mensaje, JSON de texto:
 
 ```json
-{"type": "ready", "gateway": "green-house", "version": "5.1.0", "protocol": 5}
+{"protocol": 5, "token": "fgr_…", "ha_version": "2026.11.2", "integration_version": "0.3.0"}
 ```
 
-- Keepalive: el ping/pong de WebSocket. Además, el gateway puede mandar `{"type": "ping", "id"}` y la integración contesta `{"type": "pong", "id"}`.
-- Cierres: los mismos códigos que el protocolo de cliente (§13), incluidos 4003 (versión no soportada) y 4011 (falta un permiso; la clave sigue valiendo). 4010 o 4200 → la integración pide volver a emparejar (reauth). 4000–4899 → no reconecta sola. Cualquier otro → reconecta con backoff de 1 s a 60 s.
+Respuesta: `{"type": "ready", "gateway": "…", "version": "…", "protocol": 5}`.
 
-## Túnel de la API de Home Assistant (fase I2)
+- El keepalive es el ping/pong de la librería WebSocket. **No hay `ping` de aplicación ni cierre por inactividad.**
+- El gateway ignora lo que no entiende sin cerrar.
 
-Propuesta: mensajes envoltorio con un canal.
+### Cierres: qué hace la integración
 
-```json
-{"type": "ha_ws", "payload": { …mensaje de la API WebSocket de HA, tal cual… }}
-```
+| Código | Qué significa | Qué hace la integración |
+|---|---|---|
+| 4000–4003 | Handshake mal formado o con otro `protocol` | No reconecta. Error en el log (4003: el gateway no habla el protocolo 5) |
+| 4010 | Credencial inválida o aparato inactivo | Reauth (volver a emparejar) |
+| 4011 | Falta `homeassistant:bridge` | No reconecta. *Repair issue* con cómo arreglarlo: `fogar-gw clients edit <ref> --set 'scopes:=["conversations:write","home:read","homeassistant:bridge"]'` o volver a emparejar con `--type ha` |
+| 4200 | Credencial revocada (retirada, desactivada o clave rotada) | Reauth |
+| 4201 | Sustituida por otra conexión más nueva | **No reconecta.** Log claro: hay otra instancia de la integración conectada al mismo gateway |
+| 4900 | No llegó el handshake a tiempo | Reconecta con espera |
+| 1011, 1012 y cualquier otro | Error interno o reinicio del gateway | Reconecta con espera de 1 s a 60 s |
 
-- La integración abre dentro de Home Assistant una conexión a su propia API WebSocket con el token del usuario de sistema "Fogar" y reenvía en los dos sentidos.
-- El gateway habla el protocolo de Home Assistant (ids, `subscribe_events`, `call_service`, `config/*_registry/list`…) como si estuviera conectado directamente.
-- Pendiente: si se autentica la integración por el gateway (no viaja ningún token de HA, recomendado) o si se permite más de un túnel lógico por conexión.
+Tras 4011, 4200 o 4201 no se abre túnel.
 
-## Permisos (5.0)
+## 3. Túnel de la API de HA (I2, issues #3 y #4)
 
-La integración es un **aparato del hogar** (se empareja con código, sin persona detrás). En la 5.0 un aparato del hogar llega como mucho a `conversations:*` y `home:read`; `home:admin` exige una persona. Por eso el puente necesita **un scope nuevo y propio**, que la regla de extensión permite añadir sin romper. Propuesta: `homeassistant:bridge`, solo concedible a aparatos `client_type: "ha"` y aprobado por un administrador al abrir el código. Pendiente de decidir.
+Tras el `ready`, la integración abre una conexión con la API WebSocket de **su** HA, dedicada al túnel, con el usuario de sistema «Fogar» (administrador: `homeassistant/expose_entity/list` lo exige). Se autentica dentro de HA y, con `auth_ok`, avisa al gateway.
 
-## Canal Fogar → Home Assistant (fase I4): reutilizar la 5.0
+| Sentido | Mensaje | Qué hace la integración |
+|---|---|---|
+| integración → gateway | `{"type": "ha_ws_opened", "ha_version": "…"}` | Lo manda tras `auth_ok`. Cada uno reinicia el túnel en el gateway (vuelve a sincronizar) |
+| integración → gateway | `{"type": "ha_ws_closed", "reason": "auth_invalid" \| "disabled" \| "unavailable"}` | Lo manda cuando la conexión interna se cae (`unavailable`), HA rechaza al usuario (`auth_invalid`) o el interruptor la corta (`disabled`, issue #5) |
+| gateway → integración | `{"type": "ha_ws", "payload": {…}}` | Manda `payload` a HA tal cual, sin tocar el `id`. Nunca viene partido |
+| integración → gateway | `{"type": "ha_ws", "payload": {…}}` | Cada mensaje de HA, tal cual |
+| integración → gateway | `{"type": "ha_ws_part", "data": "…", "last": false}` | Si el `ha_ws` serializado pasa de 1 MiB: se parte por **caracteres Unicode** (nunca por bytes), en trozos de como mucho **200 000** caracteres, el último con `last: true`, sin intercalar otro mensaje entre los trozos |
 
-En vez de inventar un canal propio dentro del puente, la integración usa las puertas que ya trae la 5.0:
+**Reglas**
 
-- **Agente de conversación de Assist** → `POST /v1/chat/completions` con `X-Fogar-Conversation` (necesita `conversations:write`). Lo que se diga desde HA lo ven los demás aparatos de esa conversación.
-- **Avisos y eventos de Fogar en HA** → `GET /events` (SSE, `conversations:read`): la integración los convierte en eventos y entidades de HA.
-- **Entidades de los aparatos de Fogar** → `GET /home/devices` (`home:read`).
+- **Nunca reenviar** `auth_required`, `auth` ni `auth_ok`.
+- **Por la conexión del túnel no va nada propio:** ni `ping`, ni suscripciones, ni `supported_features`. Sin `coalesce_messages`: el gateway espera un mensaje de HA por `payload`. Si la integración necesita la API para otra cosa, abre otra conexión.
+- **Los `id` son del gateway** y empiezan en 1 tras cada `ha_ws_opened`.
+- **Caídas:** tras `ha_ws_closed`, se reintenta con espera de 1 s a 60 s y, al volver, otro `ha_ws_opened`. Si cae el puente con el gateway, se cierra la conexión interna y se reabre cuando vuelva el puente.
+- **Higiene:** el contenido del túnel nunca va al log por encima de DEBUG, y en DEBUG solo el tipo, el `id` y la longitud. Los diagnósticos dicen si el túnel está abierto y cuántos mensajes pasaron, nunca qué.
 
-El WebSocket `/ws/ha` queda solo para el túnel de la API de Home Assistant.
+**Qué manda el gateway por el túnel.** Al abrirse: `subscribe_events` (`state_changed` y los cinco `*_registry_updated`), `config/{floor,area,device,entity,label}_registry/list`, `get_states` y `homeassistant/expose_entity/list`. Después, cada 30 s, otra vez `homeassistant/expose_entity/list`. Desde la I3, `call_service` sobre una entidad cada vez, solo con acciones de su catálogo y nunca con un `code`. Cada orden espera su `result` 10 s.
+
+## 4. Interruptor «cortar desde HA» (I3, issue #5)
+
+- Apagado: se cierra la conexión interna del túnel, se manda `{"type": "ha_ws_closed", "reason": "disabled"}` y no se reabre hasta encenderlo. El puente `/ws/ha` sigue conectado.
+- En el gateway, la copia queda `disabled` y las lecturas y órdenes responden `503 ha_unavailable`. El panel dice «Cortado desde Home Assistant».
+- Si el puente se reconecta con el interruptor apagado, hay que volver a mandar `ha_ws_closed` `disabled` (sin él, el gateway pasa a `disconnected`).
+- El gateway nunca reabre el túnel por su cuenta: vuelve con el siguiente `ha_ws_opened`.
+- El corte es de todo el túnel (lectura y control). No existe un corte solo del control.
+
+## 5. Fogar dentro de HA (I4, issues #6 a #8)
+
+Se usan las puertas de la 5.0 del gateway, no `/ws/ha`:
+
+- **Aparatos de Fogar** → `GET /home/devices` (`home:read`).
+- **Eventos y avisos** → `GET /events` (SSE, `conversations:read`).
+- **Agente de conversación de Assist** → `POST /v1/chat/completions` con `X-Fogar-Conversation` (`conversations:write`).
+- **`notify` por los aparatos de Fogar** → aún no existe en el gateway (issue #8).
