@@ -1,14 +1,15 @@
 """Conexión saliente y persistente con el gateway de Fogar.
 
 La abre siempre la integración, para que funcione igual con el gateway en casa
-o en una VPS. Fase I1: conectar, saludar, mantener viva la conexión y reconectar.
-El túnel de la API WebSocket de Home Assistant llega en la fase I2.
+o en una VPS. Conecta, saluda, mantiene viva la conexión y reconecta (I1). Tras el
+`ready` arranca el túnel de la API WebSocket de Home Assistant (I2, `tunnel.py`), le pasa
+los `ha_ws` del gateway y lo para cuando cae el puente.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 import json
 import logging
 from typing import Any
@@ -37,6 +38,7 @@ from .const import (
     PROTOCOL_VERSION,
     SIGNAL_CONNECTION_CHANGED,
 )
+from .tunnel import TUNNEL_CLOSED, HaTunnel
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,6 +56,7 @@ class FogarBridge:
         token: str,
         integration_version: str,
         on_auth_failed: Callable[[], None],
+        token_provider: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
         self._hass = hass
         self._entry_id = entry_id
@@ -67,6 +70,22 @@ class FogarBridge:
         self.last_error: str | None = None
         self.last_close_code: int | None = None
         self.gateway_info: dict[str, Any] = {}
+        # Sin proveedor del token de HA no hay túnel.
+        self._tunnel = (
+            HaTunnel(hass, token_provider, lambda: async_dispatcher_send(hass, self.signal))
+            if token_provider
+            else None
+        )
+
+    @property
+    def tunnel_state(self) -> str:
+        """`open`, `closed` o `auth_invalid` (HA rechazó al usuario «Fogar»)."""
+        return self._tunnel.state if self._tunnel else TUNNEL_CLOSED
+
+    @property
+    def tunnel_messages(self) -> int:
+        """Mensajes reenviados por el túnel, en los dos sentidos."""
+        return self._tunnel.messages if self._tunnel else 0
 
     @property
     def _scope_issue_id(self) -> str:
@@ -121,6 +140,8 @@ class FogarBridge:
                 _LOGGER.debug("No se pudo conectar con el gateway: %s", self.last_error)
             finally:
                 self._ws = None
+                if self._tunnel:
+                    await self._tunnel.stop()
                 if self.connected:
                     backoff = BACKOFF_INITIAL  # hubo una sesión buena: empezar de nuevo
                 self._set_connected(False)
@@ -201,6 +222,10 @@ class FogarBridge:
             self.last_error = None
             ir.async_delete_issue(self._hass, DOMAIN, self._scope_issue_id)
             self._set_connected(True)
+            if self._tunnel:
+                self._tunnel.start(ws.send_str)
+        elif kind == "ha_ws" and self._tunnel and isinstance(data.get("payload"), dict):
+            await self._tunnel.to_ha(data["payload"])
         else:
-            # I2: aquí entra el túnel de la API de HA ("ha_ws"), I4: el canal Fogar → HA.
+            # I4: aquí entra el canal Fogar → HA.
             _LOGGER.debug("Mensaje del gateway sin manejar: %s", kind)
