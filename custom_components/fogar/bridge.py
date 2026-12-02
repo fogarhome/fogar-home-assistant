@@ -27,8 +27,10 @@ from .const import (
     BRIDGE_PATH,
     CLOSE_CREDENTIAL_REVOKED,
     CLOSE_INVALID_CREDENTIAL,
+    CLOSE_MISSING_SCOPE,
     CLOSE_NO_RETRY_MAX,
     CLOSE_NO_RETRY_MIN,
+    CLOSE_PROTOCOL_UNSUPPORTED,
     PROTOCOL_VERSION,
     SIGNAL_CONNECTION_CHANGED,
 )
@@ -46,14 +48,14 @@ class FogarBridge:
         hass: HomeAssistant,
         entry_id: str,
         base_url: str,
-        client_key: str,
+        token: str,
         integration_version: str,
         on_auth_failed: Callable[[], None],
     ) -> None:
         self._hass = hass
         self._entry_id = entry_id
         self._url = ws_url(base_url, BRIDGE_PATH)
-        self._client_key = client_key
+        self._token = token
         self._integration_version = integration_version
         self._on_auth_failed = on_auth_failed
         self._task: asyncio.Task[None] | None = None
@@ -121,6 +123,19 @@ class FogarBridge:
                 _LOGGER.warning("El gateway retiró la clave de Home Assistant (%s)", close_code)
                 self._on_auth_failed()
                 return
+            if close_code == CLOSE_PROTOCOL_UNSUPPORTED:
+                _LOGGER.error(
+                    "El gateway no acepta el protocolo %s de esta integración (4003): "
+                    "actualiza la integración o el gateway",
+                    PROTOCOL_VERSION,
+                )
+                return
+            if close_code == CLOSE_MISSING_SCOPE:
+                _LOGGER.error(
+                    "Al aparato de Home Assistant le falta un permiso en el gateway (4011); "
+                    "un administrador tiene que concedérselo"
+                )
+                return
             if close_code is not None and CLOSE_NO_RETRY_MIN <= close_code <= CLOSE_NO_RETRY_MAX:
                 _LOGGER.error("El gateway cerró el puente con %s; no se reconecta solo", close_code)
                 return
@@ -130,7 +145,7 @@ class FogarBridge:
 
     def _handshake(self) -> dict[str, Any]:
         return {
-            "token": self._client_key,  # 5.0: el campo se llama token
+            "token": self._token,
             "protocol": PROTOCOL_VERSION,
             "ha_version": HA_VERSION,
             "integration_version": self._integration_version,

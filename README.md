@@ -3,6 +3,7 @@
 Integración de Home Assistant que une tu casa con un [gateway de Fogar](https://github.com/fogarhome/fogar-gateway), esté el gateway en casa o en un servidor.
 
 > En desarrollo (fase I1): alta, emparejamiento y conexión. Todavía no da control del hogar.
+> Necesita **fogar-gateway 5.0 o posterior**. El puente (`/ws/ha`) aún no existe en el gateway: hoy el alta funciona, pero el sensor de conexión se queda en «desconectado».
 
 ## Cómo funciona
 

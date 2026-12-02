@@ -8,11 +8,21 @@ DEFAULT_PORT = 8004
 
 CONF_URL = "url"
 CONF_CLIENT_ID = "client_id"
-CONF_CLIENT_KEY = "client_key"
+# 5.0: la credencial del aparato se llama `token` (antes `client_key`).
+CONF_TOKEN = "token"
+CONF_SCOPES = "scopes"
+# Clave de las entradas creadas antes de la 5.0; solo la usa la migración.
+LEGACY_CONF_CLIENT_KEY = "client_key"
 CONF_GATEWAY_NAME = "gateway_name"
 
 # Tipo de cliente con el que la integración se empareja en el gateway.
 CLIENT_TYPE = "ha"
+
+# Scopes que pide al emparejarse (5.0). Un aparato del hogar llega como mucho a estos;
+# el gateway concede lo pedido ∩ lo que aprobó el administrador al abrir el código.
+# `conversations:*` y `home:read` los usa el canal Fogar → HA (I4). El scope propio del
+# túnel (propuesta: `homeassistant:bridge`) se añadirá cuando exista en el gateway.
+REQUESTED_SCOPES = ("conversations:read", "conversations:write", "home:read")
 
 WELL_KNOWN_PATH = "/.well-known/fogar-gateway"
 PAIR_PATH = "/pair"
@@ -29,6 +39,8 @@ BACKOFF_MAX = 60.0
 # Códigos de cierre del gateway (ver docs/client-protocol.md del gateway, §13).
 CLOSE_INVALID_CREDENTIAL = 4010
 CLOSE_CREDENTIAL_REVOKED = 4200
+CLOSE_PROTOCOL_UNSUPPORTED = 4003
+CLOSE_MISSING_SCOPE = 4011
 # 4000–4899: no se reconecta solo. 4900–4999: se reconecta con espera.
 CLOSE_NO_RETRY_MIN = 4000
 CLOSE_NO_RETRY_MAX = 4899

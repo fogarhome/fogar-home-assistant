@@ -8,7 +8,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
 
-from .const import CLIENT_TYPE, DEFAULT_PORT, PAIR_PATH, WELL_KNOWN_PATH
+from .const import CLIENT_TYPE, DEFAULT_PORT, PAIR_PATH, REQUESTED_SCOPES, WELL_KNOWN_PATH
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=5)
 
@@ -23,6 +23,10 @@ class CannotConnect(FogarError):
 
 class NotAFogarGateway(FogarError):
     """Responde algo, pero no es un gateway de Fogar."""
+
+
+class GatewayTooOld(FogarError):
+    """El gateway no habla el protocolo 5 (es anterior a la 5.0)."""
 
 
 class InvalidCode(FogarError):
@@ -43,8 +47,9 @@ class Pairing:
     """Resultado de un emparejamiento correcto."""
 
     client_id: str
-    client_key: str
+    token: str
     gateway_name: str
+    scopes: tuple[str, ...] = ()
 
 
 def normalize_url(address: str) -> str:
@@ -96,12 +101,13 @@ async def async_get_gateway_info(
 async def async_pair(
     session: aiohttp.ClientSession, base_url: str, code: str, name: str
 ) -> Pairing:
-    """Canjea un código de emparejamiento por la clave de cliente."""
+    """Canjea un código de emparejamiento por el `token` del aparato (5.0)."""
     payload = {
         "code": code,
         "name": name,
         "client_type": CLIENT_TYPE,
         "output_mode": ["status"],
+        "scopes": list(REQUESTED_SCOPES),
     }
     try:
         async with session.post(
@@ -114,14 +120,24 @@ async def async_pair(
             data: Any = await resp.json(content_type=None)
     except (aiohttp.ClientError, TimeoutError) as err:
         raise CannotConnect from err
-    try:
-        return Pairing(
-            client_id=str(data["client_id"]),
-            client_key=str(data["client_key"]),
-            gateway_name=str(data.get("gateway", {}).get("name") or "Fogar"),
-        )
-    except (KeyError, TypeError, AttributeError) as err:
-        raise CannotConnect("malformed pairing response") from err
+    if not isinstance(data, dict):
+        raise CannotConnect("malformed pairing response")
+    token = data.get("token")
+    if not token:
+        # Un gateway 4.x responde `client_key` y luego cerraría el puente con 4003.
+        if "client_key" in data:
+            raise GatewayTooOld
+        raise CannotConnect("malformed pairing response")
+    gateway = data.get("gateway")
+    scopes = data.get("scopes")
+    return Pairing(
+        client_id=str(data.get("client_id") or ""),
+        token=str(token),
+        gateway_name=str((gateway or {}).get("name") or "Fogar")
+        if isinstance(gateway, dict)
+        else "Fogar",
+        scopes=tuple(str(s) for s in scopes) if isinstance(scopes, list) else (),
+    )
 
 
 def clean_code(code: str) -> str | None:

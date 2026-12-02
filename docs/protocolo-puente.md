@@ -1,6 +1,6 @@
 # Protocolo del puente Home Assistant ↔ gateway (borrador, v1)
 
-> Borrador. La parte del gateway (`/ws/ha`) es la fase I0 del plan y aún no existe.
+> Borrador. La parte del gateway (`/ws/ha`) es la fase I0 del plan y aún no existe (comprobado en fogar-gateway 5.1.0). El alta por `/pair` sí funciona contra la 5.x.
 > **Base: protocolo del gateway 5.0** (spec «Fogar Gateway 5.0» en el vault): `token` en el handshake, `protocol: 5`, scopes por aparato, API por competencias, todo en inglés y regla de extensión (se ignoran campos y tipos desconocidos; lo nuevo se añade sin romper).
 
 ## Principios
@@ -13,8 +13,9 @@
 ## Alta (HTTP, ya existe en el gateway)
 
 1. `GET <url>/.well-known/fogar-gateway` → `{"service": "fogar-gateway", "version", "instance_id"}` (desde la 5.0 sin `name`).
-2. `POST <url>/pair` con `{"code", "name", "client_type": "ha", "output_mode": ["status"], "scopes": [...]}` (5.0: el aparato pide sus scopes; lo efectivo es lo pedido ∩ lo que aprueba el administrador) → `201 {"client_id", "name", "client_key", "gateway"}`.
-3. La integración guarda la URL y la `client_key` en su entrada de configuración.
+2. `POST <url>/pair` con `{"code", "name", "client_type": "ha", "output_mode": ["status"], "scopes": ["conversations:read", "conversations:write", "home:read"]}` (5.0: el aparato pide sus scopes; lo efectivo es lo pedido ∩ lo que aprueba el administrador al abrir el código; un aparato del hogar llega como mucho a esos tres) → `201 {"client_id", "name", "token", "scopes", "gateway": {"name", "version"}}`.
+3. La integración guarda la URL, el `token` y los `scopes` concedidos en su entrada de configuración (versión 2 de la entrada; las de la versión 1 guardaban `client_key` y se migran solas).
+4. Si la respuesta trae `client_key` y no `token`, el gateway es anterior a la 5.0: el alta se para con el error «gateway_too_old».
 
 ## Sesión del puente (WebSocket, por implementar en el gateway)
 
@@ -33,7 +34,7 @@ Respuesta del gateway:
 ```
 
 - Keepalive: el ping/pong de WebSocket. Además, el gateway puede mandar `{"type": "ping", "id"}` y la integración contesta `{"type": "pong", "id"}`.
-- Cierres: los mismos códigos que el protocolo de cliente (§13), incluido 4003 (versión no soportada) y el nuevo de «falta permiso». 4010 o 4200 → la integración pide volver a emparejar (reauth). 4000–4899 → no reconecta sola. Cualquier otro → reconecta con backoff de 1 s a 60 s.
+- Cierres: los mismos códigos que el protocolo de cliente (§13), incluidos 4003 (versión no soportada) y 4011 (falta un permiso; la clave sigue valiendo). 4010 o 4200 → la integración pide volver a emparejar (reauth). 4000–4899 → no reconecta sola. Cualquier otro → reconecta con backoff de 1 s a 60 s.
 
 ## Túnel de la API de Home Assistant (fase I2)
 

@@ -15,6 +15,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import (
     CannotConnect,
+    GatewayTooOld,
     InvalidCode,
     NotAFogarGateway,
     async_get_gateway_info,
@@ -22,7 +23,14 @@ from .api import (
     clean_code,
     normalize_url,
 )
-from .const import CONF_CLIENT_ID, CONF_CLIENT_KEY, CONF_GATEWAY_NAME, CONF_URL, DOMAIN
+from .const import (
+    CONF_CLIENT_ID,
+    CONF_GATEWAY_NAME,
+    CONF_SCOPES,
+    CONF_TOKEN,
+    CONF_URL,
+    DOMAIN,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,7 +41,7 @@ STEP_PAIR_SCHEMA = vol.Schema({vol.Required("code"): str})
 class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
     """Config flow de Fogar."""
 
-    VERSION = 1
+    VERSION = 2  # 2: `token` y `scopes` (gateway 5.0)
 
     def __init__(self) -> None:
         self._url: str | None = None
@@ -84,13 +92,16 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                     )
                 except InvalidCode:
                     errors["code"] = "invalid_code"
+                except GatewayTooOld:
+                    errors["base"] = "gateway_too_old"
                 except CannotConnect:
                     errors["base"] = "cannot_connect"
                 else:
                     data = {
                         CONF_URL: self._url,
                         CONF_CLIENT_ID: pairing.client_id,
-                        CONF_CLIENT_KEY: pairing.client_key,
+                        CONF_TOKEN: pairing.token,
+                        CONF_SCOPES: list(pairing.scopes),
                         CONF_GATEWAY_NAME: pairing.gateway_name,
                     }
                     if self.source == "reauth":

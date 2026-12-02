@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.loader import async_get_integration
 
 from .bridge import FogarBridge
-from .const import CONF_CLIENT_KEY, CONF_URL, DOMAIN
+from .const import CONF_SCOPES, CONF_TOKEN, CONF_URL, DOMAIN, LEGACY_CONF_CLIENT_KEY
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR]
 
@@ -27,7 +31,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> boo
         hass,
         entry.entry_id,
         entry.data[CONF_URL],
-        entry.data[CONF_CLIENT_KEY],
+        entry.data[CONF_TOKEN],
         str(integration.version),
         _auth_failed,
     )
@@ -41,3 +45,17 @@ async def async_unload_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bo
     """Cierra el puente."""
     await entry.runtime_data.stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bool:
+    """v1 → v2: `client_key` pasa a llamarse `token` (gateway 5.0)."""
+    if entry.version > 2:
+        return False  # entrada de una versión más nueva de la integración
+    if entry.version == 1:
+        data = dict(entry.data)
+        if LEGACY_CONF_CLIENT_KEY in data:
+            data[CONF_TOKEN] = data.pop(LEGACY_CONF_CLIENT_KEY)
+        data.setdefault(CONF_SCOPES, [])
+        hass.config_entries.async_update_entry(entry, data=data, version=2)
+        _LOGGER.debug("Entrada de Fogar migrada a la versión 2")
+    return True

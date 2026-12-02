@@ -17,7 +17,8 @@
       "cannot_connect": "Could not reach the gateway.",
       "not_fogar": "That address does not answer as a Fogar gateway.",
       "code_format": "The code has 6 digits.",
-      "invalid_code": "Invalid, expired or already used code. If you are sure it was right, open a new one."
+      "invalid_code": "Invalid, expired or already used code. If you are sure it was right, open a new one.",
+      "gateway_too_old": "The gateway is older than Fogar 5.0. Update the gateway and try again."
     },
     "abort": {
       "single_instance_allowed": "Home Assistant is already connected to a Fogar gateway.",
