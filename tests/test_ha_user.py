@@ -70,7 +70,10 @@ async def test_se_borra_al_quitar_la_entrada(hass: HomeAssistant) -> None:
 async def test_unload_no_lo_borra(hass: HomeAssistant) -> None:
     entry = _entry(hass)
     bridge = MagicMock(stop=AsyncMock())
-    with patch("custom_components.fogar.FogarBridge", return_value=bridge):
+    with (
+        patch("custom_components.fogar.FogarBridge", return_value=bridge),
+        patch("custom_components.fogar.FogarHome.start"),
+    ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await async_get_access_token(hass, entry)
         user_id = entry.data[CONF_HA_USER_ID]

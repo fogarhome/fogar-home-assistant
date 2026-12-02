@@ -17,7 +17,10 @@ async def test_diagnostics_without_tokens(hass: HomeAssistant) -> None:
         data={CONF_URL: "http://gw:8004", "client_id": "c1", CONF_TOKEN: "fgr_secreto"},
     )
     entry.add_to_hass(hass)
-    with patch("custom_components.fogar.FogarBridge.start"):
+    with (
+        patch("custom_components.fogar.FogarBridge.start"),
+        patch("custom_components.fogar.FogarHome.start"),
+    ):
         assert await hass.config_entries.async_setup(entry.entry_id)
     ha_token = await async_get_access_token(hass, entry)
 

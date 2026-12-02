@@ -1,0 +1,208 @@
+"""Fogar dentro de Home Assistant (I4, issue #6).
+
+Usa las puertas HTTP de la 5.0 del gateway con el `token` del aparato, no `/ws/ha`:
+
+- `GET /home/devices` (`home:read`): los aparatos de Fogar, que el `binary_sensor` convierte en
+  dispositivos de HA. Se leen al arrancar, con `resync`, cuando un evento nombra un aparato que
+  no se conoce y, de respaldo, cada `DEVICES_REFRESH`.
+- `GET /events` (SSE, `conversations:read`): lo que pasa en las conversaciones. Los tipos de
+  `EVENT_FIELDS` se disparan en el bus de HA como `fogar_<tipo>`, solo con identificadores:
+  nunca texto del usuario ni del asistente.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+import json
+import logging
+from typing import Any
+
+import aiohttp
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .api import REQUEST_TIMEOUT
+from .const import BACKOFF_INITIAL, BACKOFF_MAX, CONF_CLIENT_ID, CONF_TOKEN, CONF_URL, DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
+
+DEVICES_PATH = "/home/devices"
+EVENTS_PATH = "/events"
+# Respaldo lento: los aparatos nuevos llegan antes por los eventos.
+DEVICES_REFRESH = timedelta(minutes=15)
+# El gateway manda `: ping` cada ~15 s: sin nada en 60 s, la conexión está muerta.
+EVENTS_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=60)
+
+# Lista blanca: tipo de Fogar → campos que pasan al evento de HA. Ningún campo de texto.
+# Un aviso (push) es un `turn_start` con `origin: "push"`.
+EVENT_FIELDS: dict[str, tuple[str, ...]] = {
+    "turn_start": ("conversation", "turn_id", "origin"),
+    "turn_end": ("conversation", "turn_id", "reason", "message_id"),
+}
+
+
+class FogarHome:
+    """Aparatos de Fogar (coordinador) y el flujo `/events`."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self._hass = hass
+        self._base_url = entry.data[CONF_URL]
+        self._headers = {"Authorization": f"Bearer {entry.data[CONF_TOKEN]}"}
+        # La propia integración también es un aparato del gateway: no se enseña.
+        self._own_id = entry.data.get(CONF_CLIENT_ID)
+        self._task: asyncio.Task[None] | None = None
+        self._last_event_id: str | None = None
+        self.events_connected = False
+        self.coordinator: DataUpdateCoordinator[dict[str, dict[str, Any]]] = (
+            DataUpdateCoordinator(
+                hass,
+                _LOGGER,
+                config_entry=entry,
+                name=f"{DOMAIN}_devices",
+                update_method=self._fetch_devices,
+                update_interval=DEVICES_REFRESH,
+            )
+        )
+
+    async def _fetch_devices(self) -> dict[str, dict[str, Any]]:
+        session = async_get_clientsession(self._hass)
+        try:
+            async with session.get(
+                f"{self._base_url}{DEVICES_PATH}",
+                headers=self._headers,
+                timeout=REQUEST_TIMEOUT,
+            ) as resp:
+                if resp.status != 200:
+                    raise UpdateFailed(f"GET {DEVICES_PATH}: {resp.status}")
+                data = await resp.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise UpdateFailed(f"GET {DEVICES_PATH}: {type(err).__name__}") from err
+        if not isinstance(data, list):
+            raise UpdateFailed(f"GET {DEVICES_PATH}: respuesta inesperada")
+        return {
+            str(d["id"]): d
+            for d in data
+            if isinstance(d, dict) and d.get("id") and d["id"] != self._own_id
+        }
+
+    @callback
+    def start(self) -> None:
+        self._task = self._hass.async_create_background_task(self._run(), "fogar_events")
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None
+        self.events_connected = False
+
+    async def _run(self) -> None:
+        await self.coordinator.async_refresh()
+        session = async_get_clientsession(self._hass)
+        backoff = BACKOFF_INITIAL
+        auth_logged = False
+        while True:
+            wait = backoff
+            try:
+                headers = dict(self._headers)
+                if self._last_event_id is not None:
+                    headers["Last-Event-ID"] = self._last_event_id
+                async with session.get(
+                    f"{self._base_url}{EVENTS_PATH}", headers=headers, timeout=EVENTS_TIMEOUT
+                ) as resp:
+                    if resp.status in (401, 403):
+                        # El reauth lo dispara el puente (4010/4200): aquí, sin bucle rápido.
+                        if not auth_logged:
+                            _LOGGER.warning(
+                                "El gateway rechaza el aparato en %s (%s); se reintenta cada %s s",
+                                EVENTS_PATH,
+                                resp.status,
+                                BACKOFF_MAX,
+                            )
+                            auth_logged = True
+                        wait = BACKOFF_MAX
+                    elif resp.status != 200:
+                        _LOGGER.debug("GET %s: %s", EVENTS_PATH, resp.status)
+                    else:
+                        auth_logged = False
+                        backoff = wait = BACKOFF_INITIAL  # el gateway corta cada ~25 s
+                        self.events_connected = True
+                        if not self.coordinator.last_update_success:
+                            # Falló la última lectura: se relee ya, no al refresco lento.
+                            # Directo, sin el antirrebote: solo pasa al (re)conectar.
+                            self._hass.async_create_task(self.coordinator.async_refresh())
+                        await self._read(resp)
+            except asyncio.CancelledError:
+                raise
+            except (aiohttp.ClientError, TimeoutError, OSError) as err:
+                _LOGGER.debug("Flujo %s caído: %s", EVENTS_PATH, type(err).__name__)
+            except Exception as err:  # noqa: BLE001 - nada mata el flujo: se reintenta con espera
+                _LOGGER.warning("Flujo %s: error inesperado (%s)", EVENTS_PATH, type(err).__name__)
+            finally:
+                self.events_connected = False
+            await asyncio.sleep(wait)
+            if wait == backoff:
+                backoff = min(backoff * 2, BACKOFF_MAX)
+
+    async def _read(self, resp: aiohttp.ClientResponse) -> None:
+        """Lee el SSE: cada bloque `id:`/`data:` acaba en una línea en blanco."""
+        event_id: str | None = None
+        data: list[str] = []
+        buffer = b""
+        # Sin `readline`: aiohttp falla con líneas de más de 128 KiB (un mensaje largo).
+        async for chunk in resp.content.iter_any():
+            *lines, buffer = (buffer + chunk).split(b"\n")
+            for raw in lines:
+                event_id, data = self._line(raw, event_id, data)
+
+    def _line(
+        self, raw: bytes, event_id: str | None, data: list[str]
+    ) -> tuple[str | None, list[str]]:
+        """Una línea del SSE; devuelve el `id` y los `data` acumulados del bloque."""
+        line = raw.decode(errors="replace").rstrip("\r")
+        if line.startswith("id:"):
+            return line[3:].strip(), data
+        if line.startswith("data:"):
+            data.append(line[5:].removeprefix(" "))
+        elif not line:
+            if data:
+                self._handle("\n".join(data), event_id)
+            if event_id is not None:
+                self._last_event_id = event_id
+            return None, []
+        return event_id, data
+
+    @callback
+    def _handle(self, raw: str, event_id: str | None) -> None:
+        try:
+            event = json.loads(raw)
+        except ValueError:
+            _LOGGER.debug("Evento no JSON de %s, ignorado", EVENTS_PATH)
+            return
+        if not isinstance(event, dict):
+            return
+        kind = event.get("type")
+        # Solo tipo e id: el contenido nunca va al log.
+        _LOGGER.debug("Evento de Fogar: %s (id %s)", kind, event_id)
+        if kind == "resync":
+            self._hass.async_create_task(self.coordinator.async_request_refresh())
+            return
+        fields = EVENT_FIELDS.get(str(kind))
+        if fields is None:
+            return
+        data = {k: event.get(k) for k in fields}
+        if kind == "turn_start":
+            by = event.get("by")
+            device_id = by.get("device_id") if isinstance(by, dict) else None
+            data["device_id"] = device_id
+            known = self.coordinator.data or {}
+            if device_id and device_id != self._own_id and device_id not in known:
+                self._hass.async_create_task(self.coordinator.async_request_refresh())
+        self._hass.bus.async_fire(f"{DOMAIN}_{kind}", data)

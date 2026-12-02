@@ -30,4 +30,9 @@ async def async_get_config_entry_diagnostics(
             "tunnel": bridge.tunnel_state,
             "tunnel_messages": bridge.tunnel_messages,
         },
+        # De /events y /home/devices, solo el estado y cuántos aparatos; nunca contenido.
+        "events": {
+            "connected": bridge.home.events_connected,
+            "devices": len(bridge.home.coordinator.data or {}),
+        },
     }

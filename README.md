@@ -26,7 +26,7 @@ Integración de Home Assistant que une tu casa con un [gateway de Fogar](https:/
 | I1 | Alta, emparejamiento, conexión saliente con reconexión, sensor de conexión y diagnósticos | Hecha (#2) | I0 hecha |
 | I2 | Usuario de sistema "Fogar" y túnel de la API WebSocket de Home Assistant | Hecha (#3, #4) | Hecha |
 | I3 | Control desde el gateway e interruptor para cortar el túnel | Hecha (#5): interruptor «Acceso de Fogar a la casa» | Hecha (catálogo, política y registro viven en el gateway) |
-| I4 | Clientes de Fogar como entidades, Assist, `notify` y eventos | #6, #7, #8 | `notify` sin endpoint |
+| I4 | Aparatos de Fogar como dispositivos, eventos `fogar_*`, agente de conversación de Assist y `notify` | Hechos #6 y #7; #8 espera al gateway | `notify` sin endpoint |
 | I5 | Descubrimiento automático (zeroconf) y publicación en HACS | #9 | Falta el anuncio mDNS |
 
 El protocolo está en [`docs/protocolo-puente.md`](docs/protocolo-puente.md).
