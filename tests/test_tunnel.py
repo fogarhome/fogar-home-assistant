@@ -1,0 +1,264 @@
+"""Tests del túnel de la API de HA por `/ws/ha`.
+
+Un gateway falso hace de cliente de HA a través del túnel y un HA falso hace de API
+WebSocket (`/api/websocket`) en 127.0.0.1.
+"""
+
+import asyncio
+import json
+import logging
+from types import SimpleNamespace
+
+import pytest
+from aiohttp import web
+
+from homeassistant.core import HomeAssistant
+
+from custom_components.fogar import bridge as bridge_module
+from custom_components.fogar import tunnel as tunnel_module
+from custom_components.fogar.binary_sensor import FogarConnectionSensor
+from custom_components.fogar.bridge import FogarBridge
+
+HA_TOKEN = "ha-token-del-usuario-fogar"
+MIB = 1024 * 1024
+
+
+@pytest.fixture(autouse=True)
+def fast_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in (bridge_module, tunnel_module):
+        monkeypatch.setattr(module, "BACKOFF_INITIAL", 0.01)
+        monkeypatch.setattr(module, "BACKOFF_MAX", 0.01)
+
+
+@pytest.fixture
+async def ha(hass: HomeAssistant, aiohttp_server, socket_enabled):
+    """HA falso: `auth_required`, `auth`, `auth_ok`/`auth_invalid` y un `result` por orden."""
+    state = SimpleNamespace(
+        received=[], connections=0, closed=0, drop_after_open=False, big=None
+    )
+
+    async def handler(request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        state.connections += 1
+        await ws.send_json({"type": "auth_required", "ha_version": "2026.12.0"})
+        auth = await ws.receive_json()
+        state.received.append(auth)
+        if auth != {"type": "auth", "access_token": HA_TOKEN}:
+            await ws.send_json(
+                {"type": "auth_invalid", "message": "Invalid access token"}
+            )
+            await ws.close()
+            return ws
+        await ws.send_json({"type": "auth_ok", "ha_version": "2026.12.0"})
+        if state.drop_after_open:
+            state.drop_after_open = False
+            await ws.close()
+            return ws
+        async for msg in ws:
+            data = json.loads(msg.data)
+            state.received.append(data)
+            result = state.big if data.get("type") == "big" else []
+            await ws.send_json(
+                {"id": data["id"], "type": "result", "success": True, "result": result}
+            )
+        state.closed += 1
+        return ws
+
+    app = web.Application()
+    app.router.add_get("/api/websocket", handler)
+    server = await aiohttp_server(app)
+    hass.config.api = SimpleNamespace(port=server.port, use_ssl=False)
+    return state
+
+
+@pytest.fixture
+async def gateway(aiohttp_server, socket_enabled):
+    """Gateway falso: tope de 1 MiB por frame (como uvicorn), `ready` y todo lo recibido a `inbox`."""
+    gw = SimpleNamespace(inbox=asyncio.Queue(), ws=None, connections=0, ready=True)
+
+    async def handler(request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(max_msg_size=MIB)
+        await ws.prepare(request)
+        gw.connections += 1
+        await ws.receive_json()  # handshake
+        gw.ws = ws
+        if gw.ready:
+            await ws.send_json(
+                {"type": "ready", "gateway": "t", "version": "5.2.0", "protocol": 5}
+            )
+        async for msg in ws:
+            await gw.inbox.put(json.loads(msg.data))
+        return ws
+
+    app = web.Application()
+    app.router.add_get("/ws/ha", handler)
+    server = await aiohttp_server(app)
+    gw.url = f"http://{server.host}:{server.port}"
+    return gw
+
+
+async def _next(gw) -> dict:
+    return await asyncio.wait_for(gw.inbox.get(), 5)
+
+
+async def _until(predicate) -> None:
+    async with asyncio.timeout(5):
+        while not predicate():
+            await asyncio.sleep(0.01)
+
+
+@pytest.fixture
+async def make_bridge(hass: HomeAssistant):
+    """Fábrica de puentes con túnel; los para al acabar aunque el test falle."""
+    bridges: list[FogarBridge] = []
+
+    def make(gw, token: str = HA_TOKEN) -> FogarBridge:
+        async def token_provider() -> str:
+            return token
+
+        bridge = FogarBridge(
+            hass,
+            "entry1",
+            gw.url,
+            "fgr_x",
+            "0.1.0",
+            lambda: None,
+            token_provider=token_provider,
+        )
+        bridge.start()
+        bridges.append(bridge)
+        return bridge
+
+    yield make
+    for bridge in bridges:
+        await bridge.stop()
+
+
+async def test_opens_after_auth_ok_without_forwarding_auth(
+    hass: HomeAssistant, gateway, ha, make_bridge
+) -> None:
+    bridge = make_bridge(gateway)
+    assert await _next(gateway) == {"type": "ha_ws_opened", "ha_version": "2026.12.0"}
+    assert bridge.tunnel_state == "open"
+    # A HA solo le llegó el `auth`: nada propio (ni ping, ni supported_features).
+    assert ha.received == [{"type": "auth", "access_token": HA_TOKEN}]
+    await bridge.stop()
+
+
+async def test_order_and_result_keep_the_gateway_id(
+    hass: HomeAssistant, gateway, ha, make_bridge, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="custom_components.fogar")
+    bridge = make_bridge(gateway)
+    await _next(gateway)  # ha_ws_opened
+    await gateway.ws.send_json(
+        {"type": "ha_ws", "payload": {"id": 7, "type": "get_states"}}
+    )
+    assert await _next(gateway) == {
+        "type": "ha_ws",
+        "payload": {"id": 7, "type": "result", "success": True, "result": []},
+    }
+    assert ha.received[-1] == {"id": 7, "type": "get_states"}
+    assert bridge.tunnel_messages == 2
+    assert HA_TOKEN not in caplog.text and "fgr_x" not in caplog.text
+    await bridge.stop()
+
+
+async def test_big_message_arrives_split_by_characters(
+    hass: HomeAssistant, gateway, ha, make_bridge
+) -> None:
+    # Acentos y emojis por todas partes: cualquier corte cae entre dos de ellos.
+    ha.big = "ñ😀á" * 200_000
+    bridge = make_bridge(gateway)
+    await _next(gateway)  # ha_ws_opened
+    await gateway.ws.send_json({"type": "ha_ws", "payload": {"id": 1, "type": "big"}})
+    parts = []
+    while True:
+        msg = await _next(gateway)
+        assert msg["type"] == "ha_ws_part"
+        assert len(msg["data"]) <= 200_000
+        parts.append(msg)
+        if msg["last"]:
+            break
+    assert all(not p["last"] for p in parts[:-1])
+    assert len(parts) > 1
+    joined = json.loads("".join(p["data"] for p in parts))
+    assert joined == {
+        "type": "ha_ws",
+        "payload": {"id": 1, "type": "result", "success": True, "result": ha.big},
+    }
+    await bridge.stop()
+
+
+async def test_auth_invalid_closes_with_that_reason(
+    hass: HomeAssistant, gateway, ha, make_bridge
+) -> None:
+    bridge = make_bridge(gateway, token="otro")
+    assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "auth_invalid"}
+    assert bridge.tunnel_state == "auth_invalid"
+    sensor = FogarConnectionSensor(
+        SimpleNamespace(runtime_data=bridge, entry_id="entry1", data={})
+    )
+    assert sensor.extra_state_attributes == {"tunnel": "auth_invalid"}
+    await bridge.stop()
+
+
+async def test_no_api_is_unavailable(hass: HomeAssistant, gateway, make_bridge) -> None:
+    hass.config.api = None
+    bridge = make_bridge(gateway)
+    assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "unavailable"}
+    assert bridge.tunnel_state == "closed"
+    await bridge.stop()
+
+
+async def test_internal_drop_closes_and_retries(
+    hass: HomeAssistant, gateway, ha, make_bridge
+) -> None:
+    ha.drop_after_open = True
+    bridge = make_bridge(gateway)
+    assert await _next(gateway) == {"type": "ha_ws_opened", "ha_version": "2026.12.0"}
+    assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "unavailable"}
+    assert await _next(gateway) == {"type": "ha_ws_opened", "ha_version": "2026.12.0"}
+    assert ha.connections == 2
+    assert gateway.connections == 1  # el puente no se tocó
+    await bridge.stop()
+
+
+async def test_bridge_drop_closes_internal_and_reopens(
+    hass: HomeAssistant, gateway, ha, make_bridge
+) -> None:
+    bridge = make_bridge(gateway)
+    await _next(gateway)  # ha_ws_opened
+    await gateway.ws.close(code=1012)  # el gateway se reinicia
+    await _until(lambda: ha.closed == 1)
+    assert await _next(gateway) == {"type": "ha_ws_opened", "ha_version": "2026.12.0"}
+    assert gateway.connections == 2
+    assert ha.connections == 2
+    await bridge.stop()
+    await _until(lambda: ha.closed == 2)
+    assert bridge.tunnel_state == "closed"
+
+
+async def test_no_tunnel_after_4201(
+    hass: HomeAssistant, gateway, ha, make_bridge
+) -> None:
+    bridge = make_bridge(gateway)
+    await _next(gateway)  # ha_ws_opened
+    await gateway.ws.close(code=4201)
+    await bridge._task  # 4201 no reconecta
+    await _until(lambda: ha.closed == 1)
+    assert ha.connections == 1
+    assert bridge.tunnel_state == "closed"
+    await bridge.stop()
+
+
+async def test_without_token_provider_there_is_no_tunnel(
+    hass: HomeAssistant, gateway, ha
+) -> None:
+    bridge = FogarBridge(hass, "entry1", gateway.url, "fgr_x", "0.1.0", lambda: None)
+    bridge.start()
+    await _until(lambda: bridge.connected)
+    assert ha.connections == 0
+    assert bridge.tunnel_state == "closed"
+    await bridge.stop()
