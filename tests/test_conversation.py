@@ -182,3 +182,19 @@ async def test_nothing_private_in_logs(hass, v1, caplog) -> None:
     nuestro = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("custom_components.fogar"))
     for secreto in (FRASE, RESPUESTA, TOKEN):
         assert secreto not in nuestro
+
+
+async def test_non_string_content_is_an_internal_error(hass, v1) -> None:
+    """Un cuerpo raro (un proxy, por ejemplo) no revienta dentro de Assist."""
+    fake, url = v1
+    fake.body = {"choices": [{"message": {"role": "assistant", "content": 123}}]}
+    response, _ = await _say(hass, await _setup(hass, url))
+    assert response["response_type"] == "error"
+    assert "error interno" in response["speech"]["plain"]["speech"]
+
+
+async def test_free_text_error_code_stays_out_of_the_log(hass, v1, caplog) -> None:
+    fake, url = v1
+    fake.status, fake.body = 502, {"error": "texto libre de un proxy con datos"}
+    await _say(hass, await _setup(hass, url))
+    assert "texto libre" not in caplog.text

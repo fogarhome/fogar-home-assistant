@@ -137,6 +137,8 @@ class FogarConversationEntity(
             try:
                 content = body["choices"][0]["message"]["content"]
             except (KeyError, IndexError, TypeError):
+                content = None
+            if not isinstance(content, str):
                 _LOGGER.warning("Fogar: respuesta de /v1 con formato inesperado")
                 return _INTERNAL
             chat_log.async_add_assistant_content_without_tools(
@@ -147,7 +149,8 @@ class FogarConversationEntity(
             return None
 
         code = body.get("error")
-        _LOGGER.warning("Fogar: /v1 respondió %s (%s)", status, code if isinstance(code, str) else "-")
+        # Solo códigos conocidos: un proxy podría devolver texto libre en `error`.
+        _LOGGER.warning("Fogar: /v1 respondió %s (%s)", status, code if code in _MESSAGES else "-")
         # 401, o 403 `missing_scope` (sin clave `error`): la credencial no vale. Un 403
         # `forbidden` (agente no permitido) sí trae `error` y cae en el mensaje genérico.
         if status == 401 or (status == 403 and "error" not in body):

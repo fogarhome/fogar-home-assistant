@@ -134,11 +134,17 @@ class FogarHome:
                         auth_logged = False
                         backoff = wait = BACKOFF_INITIAL  # el gateway corta cada ~25 s
                         self.events_connected = True
+                        if not self.coordinator.last_update_success:
+                            # Falló la última lectura: se relee ya, no al refresco lento.
+                            # Directo, sin el antirrebote: solo pasa al (re)conectar.
+                            self._hass.async_create_task(self.coordinator.async_refresh())
                         await self._read(resp)
             except asyncio.CancelledError:
                 raise
             except (aiohttp.ClientError, TimeoutError, OSError) as err:
                 _LOGGER.debug("Flujo %s caído: %s", EVENTS_PATH, type(err).__name__)
+            except Exception as err:  # noqa: BLE001 - nada mata el flujo: se reintenta con espera
+                _LOGGER.warning("Flujo %s: error inesperado (%s)", EVENTS_PATH, type(err).__name__)
             finally:
                 self.events_connected = False
             await asyncio.sleep(wait)
@@ -149,18 +155,29 @@ class FogarHome:
         """Lee el SSE: cada bloque `id:`/`data:` acaba en una línea en blanco."""
         event_id: str | None = None
         data: list[str] = []
-        async for raw in resp.content:
-            line = raw.decode().rstrip("\r\n")
-            if line.startswith("id:"):
-                event_id = line[3:].strip()
-            elif line.startswith("data:"):
-                data.append(line[5:].removeprefix(" "))
-            elif not line:
-                if data:
-                    self._handle("\n".join(data), event_id)
-                if event_id is not None:
-                    self._last_event_id = event_id
-                event_id, data = None, []
+        buffer = b""
+        # Sin `readline`: aiohttp falla con líneas de más de 128 KiB (un mensaje largo).
+        async for chunk in resp.content.iter_any():
+            *lines, buffer = (buffer + chunk).split(b"\n")
+            for raw in lines:
+                event_id, data = self._line(raw, event_id, data)
+
+    def _line(
+        self, raw: bytes, event_id: str | None, data: list[str]
+    ) -> tuple[str | None, list[str]]:
+        """Una línea del SSE; devuelve el `id` y los `data` acumulados del bloque."""
+        line = raw.decode(errors="replace").rstrip("\r")
+        if line.startswith("id:"):
+            return line[3:].strip(), data
+        if line.startswith("data:"):
+            data.append(line[5:].removeprefix(" "))
+        elif not line:
+            if data:
+                self._handle("\n".join(data), event_id)
+            if event_id is not None:
+                self._last_event_id = event_id
+            return None, []
+        return event_id, data
 
     @callback
     def _handle(self, raw: str, event_id: str | None) -> None:

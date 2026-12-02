@@ -251,3 +251,60 @@ async def test_diagnostics_events_and_devices(hass: HomeAssistant, gateway, setu
     diag = await async_get_config_entry_diagnostics(hass, setup)
     assert diag["events"] == {"connected": True, "devices": 2}
     assert TOKEN not in str(diag)
+
+
+async def test_huge_event_line_does_not_kill_the_stream(
+    hass: HomeAssistant, gateway, setup
+) -> None:
+    """Un `message` con un texto enorme (una sola línea `data:`) se ignora y el flujo sigue."""
+    fired: list = []
+    hass.bus.async_listen("fogar_turn_end", callback(lambda e: fired.append(e)))
+    await gateway.events.put(
+        sse({"type": "message", "id": "m", "conversation": "c1", "text": "ñ" * 140_000}, 1)
+    )
+    await gateway.events.put(
+        sse({"type": "turn_end", "turn_id": "t1", "conversation": "c1", "reason": "done"}, 2)
+    )
+    await _until(lambda: fired)
+    assert not setup.runtime_data.home._task.done()
+
+
+async def test_event_split_across_chunks(hass: HomeAssistant, gateway, setup) -> None:
+    """Un evento troceado en mitad de un carácter multibyte llega entero."""
+    fired: list = []
+    hass.bus.async_listen("fogar_turn_end", callback(lambda e: fired.append(e)))
+    raw = sse(
+        {"type": "turn_end", "turn_id": "t1", "conversation": "salón", "reason": "done"}, 5
+    ).encode()
+    cut = raw.index("ó".encode()) + 1  # entre los dos bytes de «ó»
+
+    class Bytes(bytes):  # el gateway falso hace `.encode()` de lo que le llega
+        def encode(self) -> bytes:
+            return bytes(self)
+
+    await gateway.events.put(Bytes(raw[:cut]))
+    await asyncio.sleep(0.05)
+    await gateway.events.put(Bytes(raw[cut:]))
+    await _until(lambda: fired)
+    assert fired[0].data["conversation"] == "salón"
+
+
+async def test_devices_recover_after_failing_at_startup(
+    hass: HomeAssistant, gateway
+) -> None:
+    """Si `/home/devices` falla al arrancar, se relee al conectar el flujo, no a los 15 min."""
+    good, gateway.devices = gateway.devices, "roto"  # no es una lista: el refresco falla
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        data={CONF_URL: gateway.url, CONF_CLIENT_ID: "c-ha", CONF_TOKEN: TOKEN},
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.fogar.FogarBridge.start"):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    await _until(lambda: gateway.events_requests)
+    assert _sensor(hass, "c-mac") is None
+    gateway.devices = good
+    await gateway.events.put(None)  # el gateway corta el flujo; al reconectar, relee
+    await _until(lambda: _sensor(hass, "c-mac") is not None)
+    await hass.config_entries.async_unload(entry.entry_id)
