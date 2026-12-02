@@ -46,7 +46,7 @@ async def test_full_flow(hass: HomeAssistant) -> None:
     assert result["errors"] == {"base": "gateway_too_old"}
 
     with (
-        patch(PAIR, return_value=Pairing("c1", "secret", "green-house", ("home:read",))),
+        patch(PAIR, return_value=Pairing("c1", "secret", "green-house", ("home:read", "homeassistant:bridge"))),
         patch(SETUP, return_value=True),
     ):
         result = await hass.config_entries.flow.async_configure(
@@ -56,7 +56,7 @@ async def test_full_flow(hass: HomeAssistant) -> None:
     assert result["title"] == "green-house"
     assert result["data"][CONF_URL] == "http://green-house:8004"
     assert result["data"][CONF_TOKEN] == "secret"
-    assert result["data"][CONF_SCOPES] == ["home:read"]
+    assert result["data"][CONF_SCOPES] == ["home:read", "homeassistant:bridge"]
     assert result["version"] == 2
 
 
@@ -74,3 +74,21 @@ async def test_migrate_v1_entry(hass: HomeAssistant) -> None:
     assert entry.data[CONF_TOKEN] == "old"
     assert "client_key" not in entry.data
     assert entry.data[CONF_SCOPES] == []
+
+
+async def test_pair_without_bridge_scope_creates_no_entry(hass: HomeAssistant) -> None:
+    """Si /pair no concede `homeassistant:bridge`, /ws/ha cerraría con 4011: se avisa."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, return_value=GatewayInfo(version="5.1.0")):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "green-house"}
+        )
+    with patch(PAIR, return_value=Pairing("c1", "secret", "g", ("home:read",))):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"code": "123456"}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "missing_bridge_scope"}
+    assert hass.config_entries.async_entries(DOMAIN) == []

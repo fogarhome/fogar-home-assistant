@@ -20,13 +20,15 @@ CLIENT_TYPE = "ha"
 
 # Scopes que pide al emparejarse (5.0). Un aparato del hogar llega como mucho a estos;
 # el gateway concede lo pedido ∩ lo que aprobó el administrador al abrir el código.
-# `conversations:*` y `home:read` los usa el canal Fogar → HA (I4). El scope propio del
-# túnel (propuesta: `homeassistant:bridge`) se añadirá cuando exista en el gateway.
-REQUESTED_SCOPES = ("conversations:read", "conversations:write", "home:read")
+# `conversations:*` y `home:read` los usa el canal Fogar → HA (I4). `homeassistant:bridge`
+# es el permiso de `/ws/ha`: sin él el gateway cierra con 4011. No se pide `home:control`:
+# la integración solo transporta, quien decide el control es el gateway.
+SCOPE_BRIDGE = "homeassistant:bridge"
+REQUESTED_SCOPES = ("conversations:read", "conversations:write", "home:read", SCOPE_BRIDGE)
 
 WELL_KNOWN_PATH = "/.well-known/fogar-gateway"
 PAIR_PATH = "/pair"
-# Endpoint del puente en el gateway (fase I0 del plan, aún por implementar allí).
+# Endpoint del puente en el gateway (§17 de client-protocol.md).
 BRIDGE_PATH = "/ws/ha"
 
 # Versión de protocolo del gateway 5.0 (obligatoria en el handshake; 4003 si no coincide).
@@ -41,6 +43,8 @@ CLOSE_INVALID_CREDENTIAL = 4010
 CLOSE_CREDENTIAL_REVOKED = 4200
 CLOSE_PROTOCOL_UNSUPPORTED = 4003
 CLOSE_MISSING_SCOPE = 4011
+# Otra instancia de la integración se conectó al mismo gateway (solo admite una).
+CLOSE_REPLACED = 4201
 # 4000–4899: no se reconecta solo. 4900–4999: se reconecta con espera.
 CLOSE_NO_RETRY_MIN = 4000
 CLOSE_NO_RETRY_MAX = 4899

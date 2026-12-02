@@ -18,6 +18,7 @@ import aiohttp
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .api import ws_url
@@ -31,6 +32,8 @@ from .const import (
     CLOSE_NO_RETRY_MAX,
     CLOSE_NO_RETRY_MIN,
     CLOSE_PROTOCOL_UNSUPPORTED,
+    CLOSE_REPLACED,
+    DOMAIN,
     PROTOCOL_VERSION,
     SIGNAL_CONNECTION_CHANGED,
 )
@@ -64,6 +67,10 @@ class FogarBridge:
         self.last_error: str | None = None
         self.last_close_code: int | None = None
         self.gateway_info: dict[str, Any] = {}
+
+    @property
+    def _scope_issue_id(self) -> str:
+        return f"missing_bridge_scope_{self._entry_id}"
 
     @property
     def signal(self) -> str:
@@ -132,8 +139,24 @@ class FogarBridge:
                 return
             if close_code == CLOSE_MISSING_SCOPE:
                 _LOGGER.error(
-                    "Al aparato de Home Assistant le falta un permiso en el gateway (4011); "
-                    "un administrador tiene que concedérselo"
+                    "Al aparato de Home Assistant le falta el permiso homeassistant:bridge "
+                    "en el gateway (4011): vuelve a emparejar con `fogar-gw pair --type ha` "
+                    "o añádelo con `fogar-gw clients edit <ref> --set "
+                    "'scopes:=[..., \"homeassistant:bridge\"]'`"
+                )
+                ir.async_create_issue(
+                    self._hass,
+                    DOMAIN,
+                    self._scope_issue_id,
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.ERROR,
+                    translation_key="missing_bridge_scope",
+                )
+                return
+            if close_code == CLOSE_REPLACED:
+                _LOGGER.error(
+                    "Otra instancia de la integración se conectó al mismo gateway (4201); "
+                    "esta no se reconecta para no pelearse con ella"
                 )
                 return
             if close_code is not None and CLOSE_NO_RETRY_MIN <= close_code <= CLOSE_NO_RETRY_MAX:
@@ -176,9 +199,8 @@ class FogarBridge:
                 k: data.get(k) for k in ("gateway", "version", "protocol") if k in data
             }
             self.last_error = None
+            ir.async_delete_issue(self._hass, DOMAIN, self._scope_issue_id)
             self._set_connected(True)
-        elif kind == "ping":
-            await ws.send_str(json.dumps({"type": "pong", "id": data.get("id")}))
         else:
             # I2: aquí entra el túnel de la API de HA ("ha_ws"), I4: el canal Fogar → HA.
             _LOGGER.debug("Mensaje del gateway sin manejar: %s", kind)

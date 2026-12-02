@@ -30,6 +30,7 @@ from .const import (
     CONF_TOKEN,
     CONF_URL,
     DOMAIN,
+    SCOPE_BRIDGE,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -97,18 +98,24 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                 except CannotConnect:
                     errors["base"] = "cannot_connect"
                 else:
-                    data = {
-                        CONF_URL: self._url,
-                        CONF_CLIENT_ID: pairing.client_id,
-                        CONF_TOKEN: pairing.token,
-                        CONF_SCOPES: list(pairing.scopes),
-                        CONF_GATEWAY_NAME: pairing.gateway_name,
-                    }
-                    if self.source == "reauth":
-                        return self.async_update_reload_and_abort(
-                            self._get_reauth_entry(), data=data
+                    if SCOPE_BRIDGE not in pairing.scopes:
+                        # Crear la entrada solo llevaría a un 4011 en cada conexión.
+                        errors["base"] = "missing_bridge_scope"
+                    else:
+                        data = {
+                            CONF_URL: self._url,
+                            CONF_CLIENT_ID: pairing.client_id,
+                            CONF_TOKEN: pairing.token,
+                            CONF_SCOPES: list(pairing.scopes),
+                            CONF_GATEWAY_NAME: pairing.gateway_name,
+                        }
+                        if self.source == "reauth":
+                            return self.async_update_reload_and_abort(
+                                self._get_reauth_entry(), data=data
+                            )
+                        return self.async_create_entry(
+                            title=pairing.gateway_name, data=data
                         )
-                    return self.async_create_entry(title=pairing.gateway_name, data=data)
         return self.async_show_form(
             step_id="pair",
             data_schema=STEP_PAIR_SCHEMA,

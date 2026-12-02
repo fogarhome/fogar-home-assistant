@@ -4,12 +4,16 @@
       "user": {
         "title": "Conectar con tu gateway de Fogar",
         "description": "Dirección del gateway de Fogar, en casa o en un servidor: `host`, `host:puerto` o una URL completa (https://…).",
-        "data": { "url": "Dirección del gateway" }
+        "data": {
+          "url": "Dirección del gateway"
+        }
       },
       "pair": {
         "title": "Emparejar con {gateway}",
         "description": "Abre un código de emparejamiento en el gateway (`fogar-gw pair` o el panel web) y escríbelo aquí.",
-        "data": { "code": "Código de emparejamiento" }
+        "data": {
+          "code": "Código de emparejamiento"
+        }
       }
     },
     "error": {
@@ -18,7 +22,8 @@
       "not_fogar": "Esa dirección no responde como un gateway de Fogar.",
       "code_format": "El código tiene 6 cifras.",
       "invalid_code": "Código inválido, caducado o ya usado. Si estás seguro de que era correcto, abre otro.",
-      "gateway_too_old": "El gateway es anterior a Fogar 5.0. Actualízalo y vuelve a intentarlo."
+      "gateway_too_old": "El gateway es anterior a Fogar 5.0. Actualízalo y vuelve a intentarlo.",
+      "missing_bridge_scope": "El código no da permiso para el puente. Ábrelo con `fogar-gw pair --type ha` e inténtalo de nuevo."
     },
     "abort": {
       "single_instance_allowed": "Home Assistant ya está conectado a un gateway de Fogar.",
@@ -27,7 +32,15 @@
   },
   "entity": {
     "binary_sensor": {
-      "connection": { "name": "Conexión con el gateway" }
+      "connection": {
+        "name": "Conexión con el gateway"
+      }
+    }
+  },
+  "issues": {
+    "missing_bridge_scope": {
+      "title": "A Fogar le falta el permiso del puente",
+      "description": "El gateway cerró el puente porque este Home Assistant no tiene el permiso `homeassistant:bridge`. Vuelve a emparejar con `fogar-gw pair --type ha`, o añádelo con `fogar-gw clients edit <ref> --set 'scopes:=[..., \"homeassistant:bridge\"]'`."
     }
   }
 }
