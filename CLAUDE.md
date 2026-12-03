@@ -13,7 +13,7 @@ Guía para Claude Code en este repo: la integración `fogar` de Home Assistant (
 
 Hechas y en `main`: I1 (#2), I2 (#3, #4), I3 (#5), I4 entera (#6, #7, #8 `fogar.announce` y el sensor «Conectado» con los eventos `device_*`) y el zeroconf de #9. Decisión tomada: el túnel conecta con HA por red, a loopback.
 
-Queda de **#9**: marca e iconos, releases, escala de calidad y documentación de usuario. Ya no hay `single_config_entry` (decisión de Sito, 2026-12-03): admite varios gateways, uno por entrada (`unique_id` = `gateway_id`; sin él, no dos entradas con la misma URL), y el descubrimiento corrige la URL si cambia la IP. Todo lo global (la acción `fogar.announce`) busca la entrada de cada aparato, nunca `entries[0]`.
+Queda de **#9**: marca e iconos, releases, escala de calidad y documentación de usuario. Ya no hay `single_config_entry` (decisión de Sito, 2026-12-03): admite varios gateways, uno por entrada (`unique_id` = `gateway_id`; sin él, no dos entradas con la misma URL), y el descubrimiento **no** corrige la URL si cambia la IP (el anuncio mDNS no está autenticado: redirigiría el token); solo la corrige el flujo manual, donde la escribe el usuario. Todo lo global (la acción `fogar.announce`) busca la entrada de cada aparato, nunca `entries[0]`.
 
 ## Comandos
 

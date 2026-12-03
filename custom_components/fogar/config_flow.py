@@ -153,7 +153,9 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
             host = f"[{host}]"
         url = f"{scheme}://{host}:{discovery_info.port}"
         await self.async_set_unique_id(gateway_id)
-        self._abort_if_unique_id_configured(updates={CONF_URL: url})
+        # Sin `updates`: el `gateway_id` es público y el anuncio no está autenticado; si
+        # cambiara la URL guardada, cualquiera en la LAN se llevaría el token de «ha».
+        self._abort_if_unique_id_configured()
         try:
             info = await async_get_gateway_info(async_get_clientsession(self.hass), url)
         except CannotConnect:
