@@ -8,9 +8,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
+from .api import FogarError, async_get_gateway_info
 from .bridge import FogarBridge
 from .const import CONF_SCOPES, CONF_TOKEN, CONF_TUNNEL_ENABLED, CONF_URL, DOMAIN, LEGACY_CONF_CLIENT_KEY
 from .ha_user import async_get_access_token, async_remove_user
@@ -55,7 +57,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> boo
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     bridge.start()
     bridge.home.start()
+    if entry.unique_id is None:
+        entry.async_create_background_task(
+            hass, _async_backfill_unique_id(hass, entry), "fogar_unique_id"
+        )
     return True
+
+
+async def _async_backfill_unique_id(hass: HomeAssistant, entry: FogarConfigEntry) -> None:
+    """Entradas de antes de la 5.2: toman el `gateway_id` fijo como `unique_id`.
+
+    Así el descubrimiento reconoce el gateway que ya está dado de alta. Sin prisa: si el
+    gateway no responde o es anterior a la 5.2, se vuelve a intentar en el próximo arranque.
+    """
+    try:
+        info = await async_get_gateway_info(async_get_clientsession(hass), entry.data[CONF_URL])
+    except FogarError:
+        return
+    if info.gateway_id and entry.unique_id is None:
+        hass.config_entries.async_update_entry(entry, unique_id=info.gateway_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bool:

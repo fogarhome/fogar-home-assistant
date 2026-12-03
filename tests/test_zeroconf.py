@@ -1,0 +1,145 @@
+"""Descubrimiento por zeroconf (issue #9) y `unique_id` = `gateway_id` (gateway 5.2, #472)."""
+
+from ipaddress import ip_address
+from unittest.mock import patch
+
+from homeassistant import config_entries
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.fogar.api import CannotConnect, GatewayInfo, Pairing
+from custom_components.fogar.const import CONF_TOKEN, CONF_URL, DOMAIN
+
+INFO = "custom_components.fogar.config_flow.async_get_gateway_info"
+INIT_INFO = "custom_components.fogar.async_get_gateway_info"
+PAIR = "custom_components.fogar.config_flow.async_pair"
+SETUP = "custom_components.fogar.async_setup_entry"
+GW_ID = "0b6f3e52-1c4d-4f7a-9a2e-5d8c7b6a4f31"
+GOOD = GatewayInfo(version="5.2.0", gateway_id=GW_ID)
+PAIRING = Pairing("c1", "secret", "green-house", ("homeassistant:bridge", "home:announce"))
+
+
+def discovery(**props) -> ZeroconfServiceInfo:
+    properties = {"version": "5.2.0", "gateway_id": GW_ID, "instance_id": "3f9a", "protocol": "5",
+                  "https": "0", **props}
+    return ZeroconfServiceInfo(
+        ip_address=ip_address("192.168.1.19"),
+        ip_addresses=[ip_address("192.168.1.19")],
+        hostname="fogar-green-house.local.",
+        name="Fogar Gateway (green-house)._fogar-gateway._tcp.local.",
+        port=8004,
+        type="_fogar-gateway._tcp.local.",
+        properties={k: v for k, v in properties.items() if v is not None},
+    )
+
+
+async def _discover(hass: HomeAssistant, info: ZeroconfServiceInfo):
+    return await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=info
+    )
+
+
+async def test_discovered_gateway_only_asks_for_the_code(hass: HomeAssistant) -> None:
+    with patch(INFO, return_value=GOOD) as info:
+        result = await _discover(hass, discovery())
+    info.assert_awaited_once()
+    assert info.call_args.args[1] == "http://192.168.1.19:8004"
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "pair"
+    flow = hass.config_entries.flow.async_get(result["flow_id"])
+    assert flow["context"]["title_placeholders"] == {"name": "Fogar Gateway (green-house)"}
+    assert flow["context"]["unique_id"] == GW_ID
+
+    with patch(PAIR, return_value=PAIRING), patch(SETUP, return_value=True):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"code": "123456"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_URL] == "http://192.168.1.19:8004"
+    assert result["result"].unique_id == GW_ID
+
+
+async def test_https_flag(hass: HomeAssistant) -> None:
+    with patch(INFO, return_value=GOOD) as info:
+        await _discover(hass, discovery(https="1"))
+    assert info.call_args.args[1] == "https://192.168.1.19:8004"
+
+
+async def test_without_gateway_id_is_not_offered(hass: HomeAssistant) -> None:
+    with patch(INFO) as info:
+        result = await _discover(hass, discovery(gateway_id=None))
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "no_gateway_id"
+    info.assert_not_called()
+
+
+async def test_address_that_answers_as_another_gateway(hass: HomeAssistant) -> None:
+    with patch(INFO, return_value=GatewayInfo(version="5.2.0", gateway_id="otro")):
+        result = await _discover(hass, discovery())
+    assert result["reason"] == "not_fogar"
+
+
+async def test_unreachable_announced_address(hass: HomeAssistant) -> None:
+    with patch(INFO, side_effect=CannotConnect):
+        result = await _discover(hass, discovery())
+    assert result["reason"] == "cannot_connect"
+
+
+async def test_already_configured_gateway_is_not_offered(hass: HomeAssistant) -> None:
+    MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
+                    data={CONF_URL: "http://192.168.1.5:8004", CONF_TOKEN: "t"}).add_to_hass(hass)
+    with patch(INFO) as info:
+        result = await _discover(hass, discovery())
+    assert result["type"] is FlowResultType.ABORT
+    info.assert_not_called()
+
+
+async def test_ignored_discovery_stays_ignored(hass: HomeAssistant) -> None:
+    MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
+                    source=config_entries.SOURCE_IGNORE, data={}).add_to_hass(hass)
+    with patch(INFO) as info:
+        result = await _discover(hass, discovery())
+    assert result["type"] is FlowResultType.ABORT
+    info.assert_not_called()
+
+
+async def test_manual_flow_takes_the_same_unique_id(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, return_value=GOOD):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "green-house"}
+        )
+    with patch(PAIR, return_value=PAIRING), patch(SETUP, return_value=True):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"code": "123456"})
+    assert result["result"].unique_id == GW_ID
+
+
+async def test_manual_flow_with_old_gateway_has_no_unique_id(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, return_value=GatewayInfo(version="5.1.2")):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "green-house"}
+        )
+    with patch(PAIR, return_value=PAIRING), patch(SETUP, return_value=True):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"code": "123456"})
+    assert result["result"].unique_id is None
+
+
+async def test_old_entry_gets_its_unique_id(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, version=2,
+                            data={CONF_URL: "http://192.168.1.19:8004", "client_id": "c-ha",
+                                  CONF_TOKEN: "t"})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.fogar.FogarBridge.start"),
+        patch("custom_components.fogar.FogarHome.start"),
+        patch(INIT_INFO, return_value=GOOD),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.unique_id == GW_ID
+    await hass.config_entries.async_unload(entry.entry_id)

@@ -40,6 +40,8 @@ class GatewayInfo:
     version: str
     # Desde la 5.0 `/.well-known` ya no publica el nombre: llega en la respuesta de /pair.
     name: str | None = None
+    # 5.2 (#472): identificador fijo del gateway, el `unique_id` de la entrada. Antes, `None`.
+    gateway_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -95,7 +97,12 @@ async def async_get_gateway_info(
     if not isinstance(data, dict) or data.get("service") != "fogar-gateway":
         raise NotAFogarGateway
     name = data.get("name")
-    return GatewayInfo(version=str(data.get("version", "")), name=str(name) if name else None)
+    gateway_id = data.get("gateway_id")
+    return GatewayInfo(
+        version=str(data.get("version", "")),
+        name=str(name) if name else None,
+        gateway_id=str(gateway_id) if gateway_id else None,
+    )
 
 
 async def async_pair(

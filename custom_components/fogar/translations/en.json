@@ -27,8 +27,13 @@
     },
     "abort": {
       "single_instance_allowed": "Home Assistant is already connected to a Fogar gateway.",
-      "reauth_successful": "Paired again."
-    }
+      "reauth_successful": "Paired again.",
+      "no_gateway_id": "This Fogar gateway is older than 5.2; add it by typing its address.",
+      "cannot_connect": "Could not reach the gateway.",
+      "not_fogar": "The announced address does not answer as that Fogar gateway.",
+      "already_configured": "This Fogar gateway is already set up."
+    },
+    "flow_title": "{name}"
   },
   "entity": {
     "binary_sensor": {
