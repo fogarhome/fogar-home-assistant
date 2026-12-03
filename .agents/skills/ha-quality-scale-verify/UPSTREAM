@@ -1,0 +1,5 @@
+source: https://github.com/home-assistant/core
+path: .claude/skills/ha-quality-scale-verify
+commit: a6f63e6fc49edb3dbd27012d5e2ce211c9f01eb4
+license: Apache-2.0
+Vendored by fogarhome/fogar-skills (scripts/vendor.py). Do not edit here; edit upstream or fork.

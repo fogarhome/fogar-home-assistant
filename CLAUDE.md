@@ -72,3 +72,8 @@ El venv se crea con `uv venv --python 3.13 .venv` (con el Python 3.12 del sistem
 Igual que en fogar-gateway. Al empezar una issue se lee su nota `FHA-<n> …` y se contrasta con `gh issue view <n>`. Al empezar, abrir PR y mergear, se actualizan su `status`, su `synced` y la tabla de `FHA Roadmap`. Las decisiones van a `Decisiones/FHA Decisión - Tema`. Al terminar la sesión, una línea en `Actividad IA` del diario. Si Obsidian o el MCP fallan, no reintentes en bucle: dilo.
 
 Commit y push solo cuando Sito lo pida.
+
+<!-- BEGIN:fogar-skills -->
+Shared agent skills and when to use them:
+@AGENTS.md
+<!-- END:fogar-skills -->

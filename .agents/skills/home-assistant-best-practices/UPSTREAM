@@ -1,0 +1,5 @@
+source: https://github.com/homeassistant-ai/skills
+path: skills/home-assistant-best-practices
+commit: ba5f27a595984f6d8308e1eb6ee756edb749467f
+license: MIT
+Vendored by fogarhome/fogar-skills (scripts/vendor.py). Do not edit here; edit upstream or fork.
