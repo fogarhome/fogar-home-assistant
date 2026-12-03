@@ -56,6 +56,10 @@
     "missing_bridge_scope": {
       "title": "A Fogar le falta el permiso del puente",
       "description": "El gateway cerró el puente porque este Home Assistant no tiene el permiso `homeassistant:bridge`. Vuelve a emparejar con `fogar-gw pair --type ha`, o añádelo con `fogar-gw clients edit APARATO --set 'scopes:=[..., \"homeassistant:bridge\"]'`."
+    },
+    "bridge_taken": {
+      "title": "Otro Home Assistant está conectado a este gateway de Fogar",
+      "description": "Otro Home Assistant está conectado a este gateway de Fogar. Solo puede haber uno: quita el otro o vuelve a emparejar este con `fogar-gw pair --type ha` (sustituye al anterior). Esta integración reintenta cada 5 minutos y entra sola cuando el otro desaparezca."
     }
   },
   "services": {

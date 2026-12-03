@@ -56,6 +56,10 @@
     "missing_bridge_scope": {
       "title": "Fogar is missing the bridge permission",
       "description": "The gateway closed the bridge because this Home Assistant device lacks the `homeassistant:bridge` permission. Pair again with `fogar-gw pair --type ha`, or add it with `fogar-gw clients edit DEVICE --set 'scopes:=[..., \"homeassistant:bridge\"]'`."
+    },
+    "bridge_taken": {
+      "title": "Another Home Assistant is connected to this Fogar gateway",
+      "description": "Another Home Assistant is connected to this Fogar gateway. Only one can be: remove the other one, or pair this one again with `fogar-gw pair --type ha` (it replaces the previous one). This integration retries every 5 minutes and connects by itself once the other one is gone."
     }
   },
   "services": {

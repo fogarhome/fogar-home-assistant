@@ -319,8 +319,7 @@ async def test_no_tunnel_after_4201(
 ) -> None:
     bridge = make_bridge(gateway)
     await _next(gateway)  # ha_ws_opened
-    await gateway.ws.close(code=4201)
-    await bridge._task  # 4201 no reconecta
+    await gateway.ws.close(code=4201)  # reintenta a los 5 min: no hay reconexión a la vista
     await _until(lambda: ha.closed == 1)
     assert ha.connections == 1
     assert bridge.tunnel_state == "closed"
