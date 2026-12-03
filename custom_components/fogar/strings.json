@@ -18,8 +18,8 @@
     },
     "error": {
       "invalid_url": "That address is not valid.",
-      "cannot_connect": "Could not reach the gateway.",
-      "not_fogar": "That address does not answer as a Fogar gateway.",
+      "cannot_connect": "Could not reach the gateway ({error}).",
+      "not_fogar": "That address does not answer as a Fogar gateway ({error}).",
       "code_format": "The code has 6 digits.",
       "invalid_code": "Invalid, expired or already used code. If you are sure it was right, open a new one.",
       "gateway_too_old": "The gateway is older than Fogar 5.0. Update the gateway and try again.",
@@ -28,8 +28,8 @@
     "abort": {
       "reauth_successful": "Paired again.",
       "no_gateway_id": "This Fogar gateway is older than 5.2; add it by typing its address.",
-      "cannot_connect": "Could not reach the gateway.",
-      "not_fogar": "The announced address does not answer as that Fogar gateway.",
+      "cannot_connect": "Could not reach the gateway ({error}).",
+      "not_fogar": "The announced address does not answer as that Fogar gateway ({error}).",
       "already_configured": "This Fogar gateway is already set up."
     },
     "flow_title": "{name}"

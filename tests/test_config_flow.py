@@ -163,3 +163,22 @@ async def test_explicit_scheme_is_the_only_try(hass: HomeAssistant) -> None:
         )
     assert result["errors"] == {"base": "cannot_connect"}
     assert seen == ["http://192.168.1.50:8004"]
+
+
+async def test_cannot_connect_shows_the_real_reason(hass: HomeAssistant) -> None:
+    """El alta enseña por qué no llega (DNS, TLS, plazo...), no solo «no se llega»."""
+
+    async def fake(session, url: str) -> GatewayInfo:
+        raise CannotConnect from OSError("Name or service not known")
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, side_effect=fake):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "https://gw.example.ts.net:8004"}
+        )
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert result["description_placeholders"]["error"] == (
+        "https://gw.example.ts.net:8004: OSError: Name or service not known"
+    )

@@ -33,6 +33,18 @@ class InvalidCode(FogarError):
     """Código de emparejamiento inválido, caducado o ya usado."""
 
 
+def describe_error(err: BaseException) -> str:
+    """Motivo legible de un fallo, para enseñarlo en el alta y en el registro.
+
+    Sube por la cadena de causas (`raise X from err`) hasta el error de red real.
+    """
+    while err.__cause__ is not None and not str(err):
+        err = err.__cause__
+    if isinstance(err, TimeoutError):
+        return f"sin respuesta en {REQUEST_TIMEOUT.total:g} s"
+    return f"{type(err).__name__}: {err}" if str(err) else type(err).__name__
+
+
 @dataclass(frozen=True)
 class GatewayInfo:
     """Lo que publica `/.well-known/fogar-gateway`."""
@@ -101,14 +113,14 @@ async def async_get_gateway_info(
             f"{base_url}{WELL_KNOWN_PATH}", timeout=REQUEST_TIMEOUT
         ) as resp:
             if resp.status != 200:
-                raise NotAFogarGateway
+                raise NotAFogarGateway(f"HTTP {resp.status} en {WELL_KNOWN_PATH}")
             data: Any = await resp.json(content_type=None)
     except (aiohttp.ClientError, TimeoutError) as err:
         raise CannotConnect from err
     except ValueError as err:
-        raise NotAFogarGateway from err
+        raise NotAFogarGateway(f"respuesta que no es JSON en {WELL_KNOWN_PATH}") from err
     if not isinstance(data, dict) or data.get("service") != "fogar-gateway":
-        raise NotAFogarGateway
+        raise NotAFogarGateway(f"{WELL_KNOWN_PATH} no dice service=fogar-gateway")
     name = data.get("name")
     gateway_id = data.get("gateway_id")
     return GatewayInfo(
