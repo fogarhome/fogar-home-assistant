@@ -64,7 +64,7 @@ El venv se crea con `uv venv --python 3.13 .venv` (con el Python 3.12 del sistem
 - **El túnel es transparente, salvo la lista blanca.** Los `id` del gateway se reenvían sin tocar; nunca se reenvía `auth*`; por la conexión del túnel no va nada propio; los trozos se cortan por caracteres, nunca por bytes.
 - **El contenido de HA no va al log.** Nombres, estados y atributos que pasan por el túnel nunca van por encima de DEBUG, y en DEBUG solo tipo, `id` y longitud.
 - **La integración no decide sobre el control.** El catálogo de acciones y la política viven en el gateway. Aquí no se interpreta ni se valida el contenido de las órdenes, pero «Fogar» es administrador en HA, así que `tunnel.py` solo deja pasar los `type` que el gateway usa (`ALLOWED_TYPES`, `subscribe_events` solo con los `event_type` de `ALLOWED_EVENTS`, `call_service` solo con los dominio/servicio de `ALLOWED_SERVICES`, copia del `CATALOG` del gateway). Lo demás se contesta al gateway con un `result` `success: false` y `error.code: not_allowed`. Si el gateway añade una orden o una acción, se amplía la lista aquí. Además, el interruptor corta el túnel entero (#5).
-- **Los cierres 4000–4899 no reconectan.** 4010 y 4200 piden reauth. 4011 crea una *repair issue*. 4201 deja el log claro. El resto reconecta con espera de 1 s a 60 s.
+- **Los cierres 4000–4899 no reconectan.** 4010 y 4200 piden reauth. 4011 crea una *repair issue*. 4201 (otro HA ocupa el puente) crea la *repair issue* `bridge_taken` y reintenta cada 5 min (`REPLACED_RETRY_S`); el `ready` la borra. El resto reconecta con espera de 1 s a 60 s.
 - **Si algo del gateway no cuadra con §17, no lo arregles aquí con un apaño:** abre una issue en fogar-gateway o avisa a Sito.
 
 ## Sincronización con Obsidian

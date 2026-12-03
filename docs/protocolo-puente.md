@@ -15,7 +15,7 @@
 ## Principios
 
 - **La conexión la abre siempre la integración**, hacia la URL del gateway, esté en casa o en un servidor.
-- **Una sola conexión por gateway.** Si conecta otra, la anterior recibe 4201.
+- **Una sola conexión por gateway.** Si conecta otra del mismo aparato, la anterior recibe 4201; si ya hay un puente vivo de otro aparato `ha`, la que llega recibe 4201 (el gateway nunca echa al vivo).
 - **El túnel no reimplementa la API de HA:** el gateway habla el protocolo WebSocket nativo de HA a través de la integración, como si estuviera conectado directamente.
 - **Ningún token de HA sale de HA:** ni al gateway, ni a los logs, ni a los diagnósticos.
 - **La integración no decide nada sobre el control.** Qué acciones existen, quién puede hacerlas y qué hay que confirmar lo decide el gateway (catálogo cerrado y política, I3). La integración reenvía y, como mucho, corta.
@@ -50,11 +50,11 @@ Respuesta: `{"type": "ready", "gateway": "…", "version": "…", "protocol": 5}
 | 4010 | Credencial inválida o aparato inactivo | Reauth (volver a emparejar) |
 | 4011 | Falta `homeassistant:bridge` | No reconecta. *Repair issue* con cómo arreglarlo: `fogar-gw clients edit <ref> --set 'scopes:=["conversations:write","home:read","homeassistant:bridge"]'` o volver a emparejar con `--type ha` |
 | 4200 | Credencial revocada (retirada, desactivada o clave rotada) | Reauth |
-| 4201 | Sustituida por otra conexión más nueva | **No reconecta.** Log claro: hay otra instancia de la integración conectada al mismo gateway |
+| 4201 | Sustituida por otra conexión del mismo aparato, o rechazada porque ya hay un puente vivo de otro aparato `ha` | *Repair issue* `bridge_taken` (quítalo o vuelve a emparejar con `--type ha`) y **reintenta cada 5 min** (`REPLACED_RETRY_S`) para entrar sola cuando el otro desaparezca. El `ready` borra el aviso |
 | 4900 | No llegó el handshake a tiempo | Reconecta con espera |
 | 1011, 1012 y cualquier otro | Error interno o reinicio del gateway | Reconecta con espera de 1 s a 60 s |
 
-Tras 4011, 4200 o 4201 no se abre túnel.
+Tras 4011 o 4200 no se reconecta ni se abre túnel; tras 4201 tampoco hay túnel hasta el siguiente `ready`.
 
 ## 3. Túnel de la API de HA (I2, issues #3 y #4)
 
