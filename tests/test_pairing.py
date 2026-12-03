@@ -76,3 +76,18 @@ async def test_well_known_without_name(
     info = await async_get_gateway_info(async_get_clientsession(hass), BASE)
     assert info.version == "5.1.0"
     assert info.name is None
+
+
+def test_describe_error_follows_the_cause() -> None:
+    from custom_components.fogar.api import describe_error
+
+    try:
+        try:
+            raise TimeoutError
+        except TimeoutError as err:
+            raise CannotConnect from err
+    except CannotConnect as err:
+        assert describe_error(err) == "sin respuesta en 5 s"
+    assert describe_error(CannotConnect("unexpected status 502")) == (
+        "CannotConnect: unexpected status 502"
+    )

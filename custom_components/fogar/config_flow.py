@@ -22,6 +22,7 @@ from .api import (
     async_get_gateway_info,
     async_pair,
     clean_code,
+    describe_error,
     url_candidates,
 )
 from .const import (
@@ -54,6 +55,7 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Paso 1: dónde está el gateway (en casa o en una VPS)."""
         errors: dict[str, str] = {}
+        reasons: list[str] = []
         if user_input is not None:
             try:
                 candidates = url_candidates(user_input[CONF_URL])
@@ -64,10 +66,12 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                 for url in candidates:
                     try:
                         info = await async_get_gateway_info(session, url)
-                    except CannotConnect:
-                        errors["base"] = "cannot_connect"
-                    except NotAFogarGateway:
-                        errors["base"] = "not_fogar"
+                    except (CannotConnect, NotAFogarGateway) as err:
+                        errors["base"] = (
+                            "cannot_connect" if isinstance(err, CannotConnect) else "not_fogar"
+                        )
+                        reasons.append(f"{url}: {describe_error(err)}")
+                        _LOGGER.warning("Alta de Fogar: %s → %s", url, describe_error(err))
                     else:
                         errors = {}
                         break
@@ -84,7 +88,10 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._gateway_name = info.name or urlsplit(url).hostname or "Fogar"
                 return await self.async_step_pair()
         return self.async_show_form(
-            step_id="user", data_schema=STEP_USER_SCHEMA, errors=errors
+            step_id="user",
+            data_schema=STEP_USER_SCHEMA,
+            errors=errors,
+            description_placeholders={"error": "; ".join(reasons)},
         )
 
     async def async_step_pair(
@@ -93,6 +100,7 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
         """Paso 2: el código de 6 cifras que enseña el gateway (`fogar-gw pair` o el panel)."""
         assert self._url is not None
         errors: dict[str, str] = {}
+        reason = ""
         if user_input is not None:
             code = clean_code(user_input["code"])
             if code is None:
@@ -109,8 +117,10 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                     errors["code"] = "invalid_code"
                 except GatewayTooOld:
                     errors["base"] = "gateway_too_old"
-                except CannotConnect:
+                except CannotConnect as err:
                     errors["base"] = "cannot_connect"
+                    reason = f"{self._url}: {describe_error(err)}"
+                    _LOGGER.warning("Emparejado con Fogar: %s", reason)
                 else:
                     if SCOPE_BRIDGE not in pairing.scopes:
                         # Crear la entrada solo llevaría a un 4011 en cada conexión.
@@ -135,7 +145,7 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="pair",
             data_schema=STEP_PAIR_SCHEMA,
             errors=errors,
-            description_placeholders={"gateway": self._gateway_name},
+            description_placeholders={"gateway": self._gateway_name, "error": reason},
         )
 
     async def async_step_zeroconf(
@@ -158,13 +168,18 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         try:
             info = await async_get_gateway_info(async_get_clientsession(self.hass), url)
-        except CannotConnect:
-            return self.async_abort(reason="cannot_connect")
-        except NotAFogarGateway:
-            return self.async_abort(reason="not_fogar")
+        except (CannotConnect, NotAFogarGateway) as err:
+            _LOGGER.warning("Descubrimiento de Fogar: %s → %s", url, describe_error(err))
+            return self.async_abort(
+                reason="cannot_connect" if isinstance(err, CannotConnect) else "not_fogar",
+                description_placeholders={"error": f"{url}: {describe_error(err)}"},
+            )
         if info.gateway_id != gateway_id:
             # La dirección anunciada llega a otro gateway: no se fía.
-            return self.async_abort(reason="not_fogar")
+            return self.async_abort(
+                reason="not_fogar",
+                description_placeholders={"error": f"{url}: es otro gateway"},
+            )
         self._url = url
         # «Fogar Gateway (mi-servidor)» → lo que se enseña en «Descubiertos».
         name = discovery_info.name.split("._fogar-gateway", 1)[0] or "Fogar"

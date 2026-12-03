@@ -18,8 +18,8 @@
     },
     "error": {
       "invalid_url": "Esa dirección no es válida.",
-      "cannot_connect": "No se llega al gateway.",
-      "not_fogar": "Esa dirección no responde como un gateway de Fogar.",
+      "cannot_connect": "No se llega al gateway ({error}).",
+      "not_fogar": "Esa dirección no responde como un gateway de Fogar ({error}).",
       "code_format": "El código tiene 6 cifras.",
       "invalid_code": "Código inválido, caducado o ya usado. Si estás seguro de que era correcto, abre otro.",
       "gateway_too_old": "El gateway es anterior a Fogar 5.0. Actualízalo y vuelve a intentarlo.",
@@ -28,8 +28,8 @@
     "abort": {
       "reauth_successful": "Emparejado de nuevo.",
       "no_gateway_id": "Este gateway de Fogar es anterior a la 5.2; añádelo escribiendo su dirección.",
-      "cannot_connect": "No se llega al gateway.",
-      "not_fogar": "La dirección anunciada no responde como ese gateway de Fogar.",
+      "cannot_connect": "No se llega al gateway ({error}).",
+      "not_fogar": "La dirección anunciada no responde como ese gateway de Fogar ({error}).",
       "already_configured": "Este gateway de Fogar ya está configurado."
     },
     "flow_title": "{name}"
