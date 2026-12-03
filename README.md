@@ -3,7 +3,7 @@
 Integración de Home Assistant que une tu casa con un [gateway de Fogar](https://github.com/fogarhome/fogar-gateway), esté el gateway en casa o en un servidor.
 
 > En desarrollo (I1 a I4 hechas, I5 a medias): alta (también por descubrimiento), puente, túnel de la API de Home Assistant, interruptor para cortarlo, aparatos de Fogar con su sensor de conexión, eventos, agente de Assist y la acción `fogar.announce`. El control de la casa lo decide el gateway.
-> Necesita un gateway 5.2 (rama `feature/home-assistant` de fogar-gateway, sin publicar). Contra un gateway 5.1.x, el alta avisa de que el código no da permiso para el puente.
+> Necesita fogar-gateway 5.2.0 o posterior. Contra un gateway 5.1.x, el alta avisa de que el código no da permiso para el puente.
 
 ## Cómo funciona
 
