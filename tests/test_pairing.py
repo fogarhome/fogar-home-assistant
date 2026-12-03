@@ -15,7 +15,7 @@ from custom_components.fogar.api import (
 )
 from custom_components.fogar.const import REQUESTED_SCOPES
 
-BASE = "http://green-house:8004"
+BASE = "http://mi-servidor:8004"
 
 
 async def test_pair_5x(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
@@ -27,13 +27,13 @@ async def test_pair_5x(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker)
             "name": "Casa",
             "token": "tok",
             "scopes": ["conversations:read", "home:read"],
-            "gateway": {"name": "green-house", "version": "5.1.0"},
+            "gateway": {"name": "mi-servidor", "version": "5.1.0"},
         },
     )
     pairing = await async_pair(async_get_clientsession(hass), BASE, "123456", "Casa")
     assert pairing.token == "tok"
     assert pairing.client_id == "c-1"
-    assert pairing.gateway_name == "green-house"
+    assert pairing.gateway_name == "mi-servidor"
     assert pairing.scopes == ("conversations:read", "home:read")
 
     sent = aioclient_mock.mock_calls[0][2]

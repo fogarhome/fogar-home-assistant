@@ -18,17 +18,17 @@ PAIR = "custom_components.fogar.config_flow.async_pair"
 SETUP = "custom_components.fogar.async_setup_entry"
 GW_ID = "0b6f3e52-1c4d-4f7a-9a2e-5d8c7b6a4f31"
 GOOD = GatewayInfo(version="5.2.0", gateway_id=GW_ID)
-PAIRING = Pairing("c1", "secret", "green-house", ("homeassistant:bridge", "home:announce"))
+PAIRING = Pairing("c1", "secret", "mi-servidor", ("homeassistant:bridge", "home:announce"))
 
 
 def discovery(**props) -> ZeroconfServiceInfo:
     properties = {"version": "5.2.0", "gateway_id": GW_ID, "instance_id": "3f9a", "protocol": "5",
                   "https": "0", **props}
     return ZeroconfServiceInfo(
-        ip_address=ip_address("192.168.1.19"),
-        ip_addresses=[ip_address("192.168.1.19")],
-        hostname="fogar-green-house.local.",
-        name="Fogar Gateway (green-house)._fogar-gateway._tcp.local.",
+        ip_address=ip_address("192.168.1.50"),
+        ip_addresses=[ip_address("192.168.1.50")],
+        hostname="fogar-mi-servidor.local.",
+        name="Fogar Gateway (mi-servidor)._fogar-gateway._tcp.local.",
         port=8004,
         type="_fogar-gateway._tcp.local.",
         properties={k: v for k, v in properties.items() if v is not None},
@@ -45,24 +45,24 @@ async def test_discovered_gateway_only_asks_for_the_code(hass: HomeAssistant) ->
     with patch(INFO, return_value=GOOD) as info:
         result = await _discover(hass, discovery())
     info.assert_awaited_once()
-    assert info.call_args.args[1] == "http://192.168.1.19:8004"
+    assert info.call_args.args[1] == "http://192.168.1.50:8004"
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "pair"
     flow = hass.config_entries.flow.async_get(result["flow_id"])
-    assert flow["context"]["title_placeholders"] == {"name": "Fogar Gateway (green-house)"}
+    assert flow["context"]["title_placeholders"] == {"name": "Fogar Gateway (mi-servidor)"}
     assert flow["context"]["unique_id"] == GW_ID
 
     with patch(PAIR, return_value=PAIRING), patch(SETUP, return_value=True):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {"code": "123456"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"][CONF_URL] == "http://192.168.1.19:8004"
+    assert result["data"][CONF_URL] == "http://192.168.1.50:8004"
     assert result["result"].unique_id == GW_ID
 
 
 async def test_https_flag(hass: HomeAssistant) -> None:
     with patch(INFO, return_value=GOOD) as info:
         await _discover(hass, discovery(https="1"))
-    assert info.call_args.args[1] == "https://192.168.1.19:8004"
+    assert info.call_args.args[1] == "https://192.168.1.50:8004"
 
 
 async def test_without_gateway_id_is_not_offered(hass: HomeAssistant) -> None:
@@ -87,7 +87,7 @@ async def test_unreachable_announced_address(hass: HomeAssistant) -> None:
 
 async def test_already_configured_gateway_is_not_offered(hass: HomeAssistant) -> None:
     MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
-                    data={CONF_URL: "http://192.168.1.5:8004", CONF_TOKEN: "t"}).add_to_hass(hass)
+                    data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"}).add_to_hass(hass)
     with patch(INFO) as info:
         result = await _discover(hass, discovery())
     assert result["type"] is FlowResultType.ABORT
@@ -109,7 +109,7 @@ async def test_manual_flow_takes_the_same_unique_id(hass: HomeAssistant) -> None
     )
     with patch(INFO, return_value=GOOD):
         result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {CONF_URL: "green-house"}
+            result["flow_id"], {CONF_URL: "mi-servidor"}
         )
     with patch(PAIR, return_value=PAIRING), patch(SETUP, return_value=True):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {"code": "123456"})
@@ -122,7 +122,7 @@ async def test_manual_flow_with_old_gateway_has_no_unique_id(hass: HomeAssistant
     )
     with patch(INFO, return_value=GatewayInfo(version="5.1.2")):
         result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {CONF_URL: "green-house"}
+            result["flow_id"], {CONF_URL: "mi-servidor"}
         )
     with patch(PAIR, return_value=PAIRING), patch(SETUP, return_value=True):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {"code": "123456"})
@@ -131,7 +131,7 @@ async def test_manual_flow_with_old_gateway_has_no_unique_id(hass: HomeAssistant
 
 async def test_old_entry_gets_its_unique_id(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(domain=DOMAIN, version=2,
-                            data={CONF_URL: "http://192.168.1.19:8004", "client_id": "c-ha",
+                            data={CONF_URL: "http://192.168.1.50:8004", "client_id": "c-ha",
                                   CONF_TOKEN: "t"})
     entry.add_to_hass(hass)
     with (
