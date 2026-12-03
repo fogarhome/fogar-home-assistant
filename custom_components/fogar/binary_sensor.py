@@ -28,17 +28,24 @@ async def async_setup_entry(
     async_add_entities([FogarConnectionSensor(entry)])
     coordinator = entry.runtime_data.home.coordinator
     known: set[str] = set()
+    known_connected: set[str] = set()
 
     @callback
     def _add_new_devices() -> None:
         """Los aparatos nuevos aparecen sin recargar la integración."""
         # shortcut: los que desaparecen quedan «no disponibles», no se borran del registro.
-        new = [d for d in coordinator.data or {} if d not in known]
+        data = coordinator.data or {}
+        new = [d for d in data if d not in known]
         known.update(new)
-        if new:
-            async_add_entities(
-                FogarDeviceSensor(coordinator, entry.entry_id, d) for d in new
-            )
+        # El sensor de conexión solo si el gateway da `connected` (5.2, §18).
+        new_connected = [d for d, v in data.items() if "connected" in v and d not in known_connected]
+        known_connected.update(new_connected)
+        entities: list[BinarySensorEntity] = [
+            FogarDeviceSensor(coordinator, entry.entry_id, d) for d in new
+        ]
+        entities += [FogarDeviceConnectedSensor(coordinator, entry.entry_id, d) for d in new_connected]
+        if entities:
+            async_add_entities(entities)
 
     _add_new_devices()
     entry.async_on_unload(coordinator.async_add_listener(_add_new_devices))
@@ -88,6 +95,7 @@ class FogarDeviceSensor(CoordinatorEntity[DataUpdateCoordinator[dict]], BinarySe
 
     _attr_has_entity_name = True
     _attr_translation_key = "device_active"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(
         self, coordinator: DataUpdateCoordinator[dict], entry_id: str, device_id: str
@@ -119,3 +127,28 @@ class FogarDeviceSensor(CoordinatorEntity[DataUpdateCoordinator[dict]], BinarySe
     @property
     def extra_state_attributes(self) -> dict[str, str | None]:
         return {"last_seen": (self._device or {}).get("last_seen_at")}
+
+
+class FogarDeviceConnectedSensor(FogarDeviceSensor):
+    """Un aparato de Fogar: encendido si tiene ahora alguna conexión viva (gateway 5.2, §18).
+
+    Se mantiene al día con los eventos `device_connected`/`device_disconnected` de `/events`.
+    """
+
+    _attr_translation_key = "device_connected"
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = None
+
+    def __init__(
+        self, coordinator: DataUpdateCoordinator[dict], entry_id: str, device_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, device_id)
+        self._attr_unique_id = f"device_{device_id}_connected"
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self._device and self._device.get("connected"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | None]:
+        return {"connected_since": (self._device or {}).get("connected_since")}

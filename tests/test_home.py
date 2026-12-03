@@ -308,3 +308,98 @@ async def test_devices_recover_after_failing_at_startup(
     await gateway.events.put(None)  # el gateway corta el flujo; al reconectar, relee
     await _until(lambda: _sensor(hass, "c-mac") is not None)
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+# --- Gateway 5.2 (§18): `connected` y eventos `device_*` -------------------------------
+
+
+def _connected_sensor(hass: HomeAssistant, device_id: str) -> str | None:
+    return er.async_get(hass).async_get_entity_id(
+        "binary_sensor", DOMAIN, f"device_{device_id}_connected"
+    )
+
+
+async def test_no_connected_sensor_without_the_field(hass: HomeAssistant, gateway, setup) -> None:
+    """Un gateway 5.1 no da `connected`: no se inventa un sensor de conexión."""
+    assert _connected_sensor(hass, "c-mac") is None
+
+
+@pytest.fixture
+async def setup52(hass: HomeAssistant, gateway):
+    gateway.devices = [
+        device("c-ha", "Home Assistant", client_type="ha", connected=True,
+               connected_since="2026-12-03T09:00:00Z"),
+        device("c-mac", "Mac", connected=True, connected_since="2026-12-03T09:15:02Z"),
+        device("c-cocina", "Cocina", client_type="esp32", connected=False, connected_since=None),
+    ]
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        data={CONF_URL: gateway.url, CONF_CLIENT_ID: "c-ha", CONF_TOKEN: TOKEN},
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.fogar.FogarBridge.start"):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    await _until(lambda: gateway.device_gets >= 1 and gateway.events_requests)
+    await hass.async_block_till_done()
+    yield entry
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_connected_sensor_from_devices(hass: HomeAssistant, gateway, setup52) -> None:
+    mac = hass.states.get(_connected_sensor(hass, "c-mac"))
+    assert mac.state == "on"
+    assert mac.attributes["device_class"] == "connectivity"
+    assert mac.attributes["connected_since"] == "2026-12-03T09:15:02Z"
+    assert hass.states.get(_connected_sensor(hass, "c-cocina")).state == "off"
+    assert _connected_sensor(hass, "c-ha") is None  # la propia integración no
+
+
+async def test_device_connected_events_update_without_reading(
+    hass: HomeAssistant, gateway, setup52
+) -> None:
+    fired: list = []
+    hass.bus.async_listen("fogar_device_connected", callback(lambda e: fired.append(e)))
+    gets = gateway.device_gets
+    await gateway.events.put(sse({"type": "device_connected", "device_id": "c-cocina",
+                                  "connected_since": "2026-12-03T10:00:00Z"}, 1))
+    entity = _connected_sensor(hass, "c-cocina")
+    await _until(lambda: hass.states.get(entity).state == "on")
+    assert hass.states.get(entity).attributes["connected_since"] == "2026-12-03T10:00:00Z"
+    assert fired[0].data == {"device_id": "c-cocina"}
+
+    await gateway.events.put(sse({"type": "device_disconnected", "device_id": "c-cocina"}, 2))
+    await _until(lambda: hass.states.get(entity).state == "off")
+    assert hass.states.get(entity).attributes["connected_since"] is None
+    assert gateway.device_gets == gets  # sin releer la lista
+
+
+async def test_device_added_updated_removed(hass: HomeAssistant, gateway, setup52) -> None:
+    gets = gateway.device_gets
+    new = device("c-tele", "Tele", client_type="tv", connected=False, connected_since=None)
+    await gateway.events.put(sse({"type": "device_added", "device_id": "c-tele", "device": new}, 1))
+    await _until(lambda: _connected_sensor(hass, "c-tele") and _sensor(hass, "c-tele"))
+    await hass.async_block_till_done()
+    assert dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "c-tele")}).name == "Tele"
+
+    await gateway.events.put(sse({"type": "device_updated", "device_id": "c-tele",
+                                  "device": {**new, "is_active": False}}, 2))
+    await _until(lambda: hass.states.get(_sensor(hass, "c-tele")).state == "off")
+
+    await gateway.events.put(sse({"type": "device_removed", "device_id": "c-tele"}, 3))
+    await _until(lambda: hass.states.get(_sensor(hass, "c-tele")).state == "unavailable")
+    assert gateway.device_gets == gets
+
+
+async def test_own_and_unknown_device_events(hass: HomeAssistant, gateway, setup52) -> None:
+    gets = gateway.device_gets
+    # El propio `device_connected` de la integración se ignora.
+    await gateway.events.put(sse({"type": "device_connected", "device_id": "c-ha",
+                                  "connected_since": "x"}, 1))
+    # Uno que no se conoce hace releer la lista.
+    gateway.devices.append(device("c-movil", "Móvil", connected=True, connected_since="y"))
+    await gateway.events.put(sse({"type": "device_connected", "device_id": "c-movil",
+                                  "connected_since": "y"}, 2))
+    await _until(lambda: _connected_sensor(hass, "c-movil"))
+    assert gateway.device_gets == gets + 1
+    assert _connected_sensor(hass, "c-ha") is None
