@@ -3,7 +3,7 @@
 Integración de Home Assistant que une tu casa con un [gateway de Fogar](https://github.com/fogarhome/fogar-gateway), esté el gateway en casa o en un servidor.
 
 > En desarrollo (I1 a I4 hechas, I5 a medias): alta (también por descubrimiento), puente, túnel de la API de Home Assistant, interruptor para cortarlo, aparatos de Fogar con su sensor de conexión, eventos, agente de Assist y la acción `fogar.announce`. El control de la casa lo decide el gateway.
-> Necesita un gateway 5.2 (rama `feature/home-assistant` de fogar-gateway, sin publicar). Contra un gateway 5.1.x, el alta avisa de que el código no da permiso para el puente.
+> Necesita fogar-gateway 5.2.0 o posterior. Contra un gateway 5.1.x, el alta avisa de que el código no da permiso para el puente.
 
 ## Cómo funciona
 
@@ -16,8 +16,22 @@ Integración de Home Assistant que une tu casa con un [gateway de Fogar](https:/
 1. HACS → menú → *Repositorios personalizados* → `https://github.com/fogarhome/fogar-home-assistant`, categoría *Integración*.
 2. Instala **Fogar** y reinicia Home Assistant.
 3. Si el gateway está en tu red, aparece en *Ajustes → Dispositivos y servicios → Descubiertos*: pulsa *Configurar* y salta al paso 5.
-4. Si no, *Añadir integración → Fogar* y escribe la dirección del gateway (`host`, `host:puerto` o `https://…`). Sin esquema prueba primero `https://` y luego `http://`. Si el gateway está en tu tailnet con `fogar-gw access setup`, Home Assistant tiene que estar en la tailnet (complemento de Tailscale en HA OS, o Tailscale en el equipo de HA Container) y la dirección es `<equipo>.<tailnet>.ts.net`; por la tailnet no hay descubrimiento.
+4. Si no, *Añadir integración → Fogar* y escribe la dirección del gateway (`host`, `host:puerto` o `https://…`). Sin esquema prueba primero `https://` y luego `http://`.
 5. En el gateway, abre un código (`fogar-gw pair` o el panel web) y escríbelo.
+
+## Conectar por Tailscale
+
+Si el gateway no está en la misma red que Home Assistant (en un servidor, o en casa pero solo accesible por la tailnet), conecta por Tailscale:
+
+1. Mete Home Assistant en tu tailnet: en HA OS, con el complemento oficial de Tailscale; en HA Container, con Tailscale instalado en el equipo.
+2. En el gateway, activa HTTPS en la tailnet con `fogar-gw access setup`. Con eso, el `http://` de la tailnet deja de responder: hay que entrar por `https://`.
+3. En *Añadir integración → Fogar*, escribe `<equipo>.<tailnet>.ts.net` (sin esquema: la integración prueba `https://` primero, en el puerto 8004).
+
+Por la tailnet **no hay descubrimiento automático**: el anuncio del gateway usa multicast (mDNS), y Tailscale no lo lleva. La dirección se escribe a mano una sola vez. La conexión la abre siempre Home Assistant hacia el gateway; el gateway no necesita llegar a tu Home Assistant.
+
+## Varios gateways
+
+Puedes añadir más de un gateway: cada uno es una entrada con sus aparatos, su interruptor y su usuario «Fogar». Un mismo gateway no se añade dos veces: se reconoce por su `gateway_id` (desde la 5.2). Si el gateway cambia de IP, Home Assistant **no** la corrige solo: el anuncio mDNS no está autenticado y, si pudiera cambiar la dirección guardada, cualquiera en tu red podría llevarse la clave de la integración. Para cambiarla, añade la integración otra vez escribiendo la dirección nueva (el gateway se reconoce por su `gateway_id` y se actualiza la dirección de la entrada existente, sin volver a emparejar); con un gateway anterior a la 5.2, borra la entrada y vuelve a añadirla. Mejor aún: reserva una IP fija para el gateway. `fogar.announce` manda cada aparato por el gateway al que pertenece.
 
 ## Fases
 

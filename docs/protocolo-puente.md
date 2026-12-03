@@ -15,7 +15,7 @@
 ## Principios
 
 - **La conexión la abre siempre la integración**, hacia la URL del gateway, esté en casa o en un servidor.
-- **Una sola conexión por gateway.** Si conecta otra, la anterior recibe 4201.
+- **Una sola conexión por gateway.** Si conecta otra del mismo aparato, la anterior recibe 4201; si ya hay un puente vivo de otro aparato `ha`, la que llega recibe 4201 (el gateway nunca echa al vivo).
 - **El túnel no reimplementa la API de HA:** el gateway habla el protocolo WebSocket nativo de HA a través de la integración, como si estuviera conectado directamente.
 - **Ningún token de HA sale de HA:** ni al gateway, ni a los logs, ni a los diagnósticos.
 - **La integración no decide nada sobre el control.** Qué acciones existen, quién puede hacerlas y qué hay que confirmar lo decide el gateway (catálogo cerrado y política, I3). La integración reenvía y, como mucho, corta.
@@ -50,11 +50,11 @@ Respuesta: `{"type": "ready", "gateway": "…", "version": "…", "protocol": 5}
 | 4010 | Credencial inválida o aparato inactivo | Reauth (volver a emparejar) |
 | 4011 | Falta `homeassistant:bridge` | No reconecta. *Repair issue* con cómo arreglarlo: `fogar-gw clients edit <ref> --set 'scopes:=["conversations:write","home:read","homeassistant:bridge"]'` o volver a emparejar con `--type ha` |
 | 4200 | Credencial revocada (retirada, desactivada o clave rotada) | Reauth |
-| 4201 | Sustituida por otra conexión más nueva | **No reconecta.** Log claro: hay otra instancia de la integración conectada al mismo gateway |
+| 4201 | Sustituida por otra conexión del mismo aparato, o rechazada porque ya hay un puente vivo de otro aparato `ha` | *Repair issue* `bridge_taken` (quítalo o vuelve a emparejar con `--type ha`) y **reintenta cada 5 min** (`REPLACED_RETRY_S`) para entrar sola cuando el otro desaparezca. El `ready` borra el aviso |
 | 4900 | No llegó el handshake a tiempo | Reconecta con espera |
 | 1011, 1012 y cualquier otro | Error interno o reinicio del gateway | Reconecta con espera de 1 s a 60 s |
 
-Tras 4011, 4200 o 4201 no se abre túnel.
+Tras 4011 o 4200 no se reconecta ni se abre túnel; tras 4201 tampoco hay túnel hasta el siguiente `ready`.
 
 ## 3. Túnel de la API de HA (I2, issues #3 y #4)
 
@@ -64,7 +64,8 @@ Tras el `ready`, la integración abre una conexión con la API WebSocket de **su
 |---|---|---|
 | integración → gateway | `{"type": "ha_ws_opened", "ha_version": "…"}` | Lo manda tras `auth_ok`. Cada uno reinicia el túnel en el gateway (vuelve a sincronizar) |
 | integración → gateway | `{"type": "ha_ws_closed", "reason": "auth_invalid" \| "disabled" \| "unavailable"}` | Lo manda cuando la conexión interna se cae (`unavailable`), HA rechaza al usuario (`auth_invalid`) o el interruptor la corta (`disabled`, issue #5) |
-| gateway → integración | `{"type": "ha_ws", "payload": {…}}` | Manda `payload` a HA tal cual, sin tocar el `id`. Nunca viene partido |
+| gateway → integración | `{"type": "ha_ws", "payload": {…}}` | Manda `payload` a HA tal cual, sin tocar el `id`, **solo si su `type` está en la lista blanca** (ver abajo). Nunca viene partido |
+| integración → gateway | `{"type": "ha_ws", "payload": {"id": n, "type": "result", "success": false, "error": {"code": "not_allowed", "message": "…"}}}` | Respuesta a una orden no permitida: no llega a HA; si trae `id` entero, se contesta con él |
 | integración → gateway | `{"type": "ha_ws", "payload": {…}}` | Cada mensaje de HA, tal cual |
 | integración → gateway | `{"type": "ha_ws_part", "data": "…", "last": false}` | Si el `ha_ws` serializado pasa de 1 MiB: se parte por **caracteres Unicode** (nunca por bytes), en trozos de como mucho **200 000** caracteres, el último con `last: true`, sin intercalar otro mensaje entre los trozos |
 
@@ -76,6 +77,7 @@ Tras el `ready`, la integración abre una conexión con la API WebSocket de **su
 
 - **Nunca reenviar** `auth_required`, `auth` ni `auth_ok`.
 - **Por la conexión del túnel no va nada propio:** ni `ping`, ni suscripciones, ni `supported_features`. Sin `coalesce_messages`: el gateway espera un mensaje de HA por `payload`. Si la integración necesita la API para otra cosa, abre otra conexión.
+- **Lista blanca (gateway → HA):** `unsubscribe_events`, `get_states`, `config/{floor,area,device,entity,label}_registry/list`, `homeassistant/expose_entity/list`; `subscribe_events` solo con `event_type` `state_changed` o `{floor,area,device,entity,label}_registry_updated`; `call_service` solo con los dominio/servicio del catálogo de acciones del gateway (`ALLOWED_SERVICES` en `tunnel.py`). Se registra a WARNING solo el `type`. El contenido de `service_data` y `target` no se valida aquí: eso es del gateway.
 - **Los `id` son del gateway** y empiezan en 1 tras cada `ha_ws_opened`.
 - **Caídas:** tras `ha_ws_closed`, se reintenta con espera de 1 s a 60 s y, al volver, otro `ha_ws_opened`. Si cae el puente con el gateway, se cierra la conexión interna y se reabre cuando vuelva el puente.
 - **Higiene:** el contenido del túnel nunca va al log por encima de DEBUG, y en DEBUG solo el tipo, el `id` y la longitud. Los diagnósticos dicen si el túnel está abierto y cuántos mensajes pasaron, nunca qué.
@@ -94,7 +96,7 @@ Tras el `ready`, la integración abre una conexión con la API WebSocket de **su
 
 Se usan las puertas de la 5.0 del gateway, no `/ws/ha`:
 
-- **Aparatos de Fogar** → `GET /home/devices` (`home:read`). Un dispositivo de HA por aparato, con un sensor «Activo» (`is_active`) y `last_seen` como atributo. El gateway no dice si un aparato está conectado ahora, así que no hay sensor de conexión. La lista se relee al arrancar, con `resync`, cuando un turno nombra un aparato desconocido y cada 15 minutos; los aparatos que desaparecen quedan «no disponibles», no se borran.
+- **Aparatos de Fogar** → `GET /home/devices` (`home:read`). Un dispositivo de HA por aparato, con un sensor «Activo» (`is_active`, diagnóstico) y, con un gateway 5.2, un sensor «Conectado» (`connected`, `connected_since`) que se mantiene con los eventos `device_*` de `/events` (§18). La lista se relee al arrancar, con `resync`, cuando un turno nombra un aparato desconocido y cada 15 minutos; los aparatos que desaparecen quedan «no disponibles», no se borran.
 - **Eventos y avisos** → `GET /events` (SSE, `conversations:read`), reconectando con `Last-Event-ID` y espera de 1 s a 60 s. Solo se pasan al bus de HA `fogar_turn_start` (`conversation`, `turn_id`, `origin`, `device_id`) y `fogar_turn_end` (`conversation`, `turn_id`, `reason`, `message_id`). Un aviso es un `turn_start` con `origin: "push"`. **Ningún evento lleva texto** del usuario ni del asistente.
-- **Agente de conversación de Assist** → `POST /v1/chat/completions` (`conversations:write`), sin streaming y **sin `X-Fogar-Conversation`**: así el gateway usa la conversación diaria del aparato `ha`. Se manda solo la última frase; la continuidad la pone el gateway. Los códigos de error estables se traducen a mensajes cortos de Assist. Ni la frase ni la respuesta van al log.
+- **Agente de conversación de Assist** → `POST /v1/chat/completions` (`conversations:write`) con `stream: true` y **sin `X-Fogar-Conversation`**: así el gateway usa la conversación diaria del aparato `ha`. Se manda solo la última frase; la continuidad la pone el gateway. Los fragmentos del SSE (`choices[0].delta.content`, hasta `data: [DONE]`) pasan a Assist al llegar (`_attr_supports_streaming`). Los códigos de error estables se traducen a mensajes cortos de Assist, vengan como JSON antes del flujo (401, 403, 400, 404…) o como `error.message` dentro del flujo; un error o un corte a mitad no deja media respuesta en el historial: Assist ve el error. Un gateway que responda JSON normal (sin `stream`) se acepta como respuesta entera. Tope de red: 300 s sin recibir nada (se reinicia con cada fragmento) y 900 s en total. Ni la frase ni la respuesta van al log.
 - **`notify` por los aparatos de Fogar** → aún no existe en el gateway (issue #8).

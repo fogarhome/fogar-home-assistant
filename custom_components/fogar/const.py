@@ -56,8 +56,10 @@ CLOSE_INVALID_CREDENTIAL = 4010
 CLOSE_CREDENTIAL_REVOKED = 4200
 CLOSE_PROTOCOL_UNSUPPORTED = 4003
 CLOSE_MISSING_SCOPE = 4011
-# Otra instancia de la integración se conectó al mismo gateway (solo admite una).
+# Otra conexión ocupa el puente (solo admite una): nos sustituyó o nos rechazó.
 CLOSE_REPLACED = 4201
+# Tras un 4201 se reintenta despacio, sin pelearse con la otra (segundos).
+REPLACED_RETRY_S = 300.0
 # 4000–4899: no se reconecta solo. 4900–4999: se reconecta con espera.
 CLOSE_NO_RETRY_MIN = 4000
 CLOSE_NO_RETRY_MAX = 4899

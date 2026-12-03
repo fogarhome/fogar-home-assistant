@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+from collections.abc import AsyncGenerator
 from typing import Literal
 
 import aiohttp
@@ -21,8 +23,10 @@ _LOGGER = logging.getLogger(__name__)
 
 CHAT_PATH = "/v1/chat/completions"
 # El gateway corta un turno sin progreso a los 120 s (TURN_TIMEOUT_S) y /v1 puede esperar
-# otros 120 s a que la conversación quede libre: el tope de red va por encima.
-REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=300)
+# otros 120 s a que la conversación quede libre: `sock_read` (300 s sin recibir un solo byte,
+# se reinicia con cada fragmento) va por encima y no corta un flujo vivo. `total` es solo el
+# techo de un gateway que gotea sin parar: no debe cortar una respuesta larga normal.
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=900, sock_read=300)
 
 # Mensajes cortos (es, en) para los códigos estables del gateway (§13/§17 de client-protocol.md).
 _TIMEOUT = ("Fogar tardó demasiado en responder.", "Fogar took too long to answer.")
@@ -50,6 +54,19 @@ _PAIR_AGAIN = (
 _UNREACHABLE = ("No se pudo alcanzar el gateway de Fogar.", "Could not reach the Fogar gateway.")
 
 
+class _StreamError(Exception):
+    """El flujo SSE no acabó bien: lleva el mensaje (es, en) que verá el usuario."""
+
+    def __init__(self, message: tuple[str, str]) -> None:
+        super().__init__()
+        self.message = message
+
+
+def _known(code: object) -> str | None:
+    """Solo códigos conocidos: un proxy podría devolver texto libre (o un objeto) en `error`."""
+    return code if isinstance(code, str) and code in _MESSAGES else None
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: FogarConfigEntry,
@@ -65,6 +82,7 @@ class FogarConversationEntity(
 
     _attr_has_entity_name = True
     _attr_name = None  # toma el nombre del dispositivo
+    _attr_supports_streaming = True  # Assist empieza a hablar con el primer fragmento
 
     def __init__(self, entry: FogarConfigEntry) -> None:
         self._entry = entry
@@ -106,6 +124,49 @@ class FogarConversationEntity(
             )
         return conversation.async_get_result_from_chat_log(user_input, chat_log)
 
+    async def _deltas(
+        self, resp: aiohttp.ClientResponse
+    ) -> AsyncGenerator[conversation.AssistantContentDeltaDict]:
+        """Lee el SSE de /v1 (formato OpenAI) y lo pasa a HA como deltas del chat_log.
+
+        Un error del gateway a mitad de flujo llega como `data: {"error": {"message": <código>}}`
+        (client-protocol.md §9). Aquí se lanza `_StreamError` antes de que el chat_log cierre el
+        mensaje: lo ya dicho no queda en el historial como respuesta buena.
+        """
+        yield {"role": "assistant"}
+        spoke = False
+        async for raw in resp.content:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue  # comentarios y líneas en blanco del SSE
+            payload = line[5:].strip()
+            if payload == "[DONE]":
+                if not spoke:
+                    _LOGGER.warning("Fogar: respuesta de /v1 sin texto")
+                    raise _StreamError(_INTERNAL)
+                return
+            try:
+                chunk = json.loads(payload)
+                if "error" in chunk:
+                    err = chunk["error"]
+                    code = _known(err.get("message") if isinstance(err, dict) else None)
+                    _LOGGER.warning("Fogar: /v1 cortó el flujo con un error (%s)", code or "-")
+                    raise _StreamError(_MESSAGES.get(code, _INTERNAL))
+                choice = chunk["choices"][0]
+                content = choice["delta"].get("content")
+                finish = choice.get("finish_reason")
+            except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+                _LOGGER.warning("Fogar: fragmento de /v1 con formato inesperado")
+                raise _StreamError(_INTERNAL) from None
+            if finish == "error":
+                raise _StreamError(_INTERNAL)
+            if isinstance(content, str) and content:
+                spoke = True
+                yield {"content": content}
+        # EOF sin `[DONE]`: la respuesta está truncada, como un corte de red.
+        _LOGGER.warning("Fogar: flujo de /v1 cerrado sin terminar")
+        raise _StreamError(_UNREACHABLE)
+
     async def _ask(
         self, text: str, chat_log: conversation.ChatLog
     ) -> tuple[str, str] | None:
@@ -114,20 +175,31 @@ class FogarConversationEntity(
         Sin `X-Fogar-Conversation` el gateway usa la conversación diaria del aparato, y /v1
         no devuelve el id de conversación: no hay nada que recordar entre frases. Ni la
         frase ni la respuesta van al log: solo códigos.
+
+        Pide `stream: true`. Los errores previos al flujo (401, 403, 400, 404, 409) y un gateway
+        antiguo que ignore `stream` llegan como JSON normal, y se tratan como siempre.
         """
         data = self._entry.data  # se lee cada vez: un reauth cambia el token
         try:
             async with async_get_clientsession(self.hass).post(
                 f"{data[CONF_URL]}{CHAT_PATH}",
-                json={"messages": [{"role": "user", "content": text}], "stream": False},
+                json={"messages": [{"role": "user", "content": text}], "stream": True},
                 headers={"Authorization": f"Bearer {data[CONF_TOKEN]}"},
                 timeout=REQUEST_TIMEOUT,
             ) as resp:
                 status = resp.status
+                if status == 200 and resp.content_type == "text/event-stream":
+                    async for _ in chat_log.async_add_delta_content_stream(
+                        self.entity_id, self._deltas(resp)
+                    ):
+                        pass
+                    return None
                 try:
                     body = await resp.json(content_type=None)
                 except (aiohttp.ContentTypeError, ValueError):
                     body = None
+        except _StreamError as err:
+            return err.message
         except (aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.warning("Fogar: gateway no alcanzable (%s)", type(err).__name__)
             return _UNREACHABLE
@@ -148,11 +220,10 @@ class FogarConversationEntity(
             )
             return None
 
-        code = body.get("error")
-        # Solo códigos conocidos: un proxy podría devolver texto libre en `error`.
-        _LOGGER.warning("Fogar: /v1 respondió %s (%s)", status, code if code in _MESSAGES else "-")
+        code = _known(body.get("error"))
+        _LOGGER.warning("Fogar: /v1 respondió %s (%s)", status, code or "-")
         # 401, o 403 `missing_scope` (sin clave `error`): la credencial no vale. Un 403
         # `forbidden` (agente no permitido) sí trae `error` y cae en el mensaje genérico.
         if status == 401 or (status == 403 and "error" not in body):
             return _PAIR_AGAIN
-        return _MESSAGES.get(code, _INTERNAL) if isinstance(code, str) else _INTERNAL
+        return _MESSAGES.get(code, _INTERNAL)

@@ -36,6 +36,7 @@ from .const import (
     CLOSE_REPLACED,
     DOMAIN,
     PROTOCOL_VERSION,
+    REPLACED_RETRY_S,
     SIGNAL_CONNECTION_CHANGED,
 )
 from .tunnel import TUNNEL_CLOSED, HaTunnel
@@ -123,6 +124,10 @@ class FogarBridge:
         return f"missing_bridge_scope_{self._entry_id}"
 
     @property
+    def _taken_issue_id(self) -> str:
+        return f"bridge_taken_{self._entry_id}"
+
+    @property
     def signal(self) -> str:
         return f"{SIGNAL_CONNECTION_CHANGED}_{self._entry_id}"
 
@@ -206,11 +211,25 @@ class FogarBridge:
                 )
                 return
             if close_code == CLOSE_REPLACED:
+                # Dos casos: nos sustituyó otra conexión del mismo aparato, o ya hay un
+                # puente vivo de otro aparato `ha` y el gateway nos rechaza. Nunca echa al
+                # vivo, así que reintentar despacio no provoca ping-pong y entramos solos
+                # cuando el otro desaparezca.
                 _LOGGER.error(
-                    "Otra instancia de la integración se conectó al mismo gateway (4201); "
-                    "esta no se reconecta para no pelearse con ella"
+                    "Otro Home Assistant está conectado a este gateway (4201); "
+                    "se reintenta cada %s s",
+                    REPLACED_RETRY_S,
                 )
-                return
+                ir.async_create_issue(
+                    self._hass,
+                    DOMAIN,
+                    self._taken_issue_id,
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.ERROR,
+                    translation_key="bridge_taken",
+                )
+                await asyncio.sleep(REPLACED_RETRY_S)
+                continue
             if close_code is not None and CLOSE_NO_RETRY_MIN <= close_code <= CLOSE_NO_RETRY_MAX:
                 _LOGGER.error("El gateway cerró el puente con %s; no se reconecta solo", close_code)
                 return
@@ -252,6 +271,7 @@ class FogarBridge:
             }
             self.last_error = None
             ir.async_delete_issue(self._hass, DOMAIN, self._scope_issue_id)
+            ir.async_delete_issue(self._hass, DOMAIN, self._taken_issue_id)
             self._set_connected(True)
             if self._tunnel and self.tunnel_enabled:
                 self._tunnel.start(ws.send_str)

@@ -76,6 +76,10 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                     # Mismo `unique_id` que por descubrimiento: no se vuelve a ofrecer.
                     await self.async_set_unique_id(info.gateway_id)
                     self._abort_if_unique_id_configured(updates={CONF_URL: url})
+                else:
+                    # Gateway anterior a la 5.2, sin id fijo: al menos no dos veces la misma URL
+                    # (dos entradas en el mismo gateway se echarían una a otra con 4201).
+                    self._async_abort_entries_match({CONF_URL: url})
                 self._url = url
                 self._gateway_name = info.name or urlsplit(url).hostname or "Fogar"
                 return await self.async_step_pair()
@@ -149,7 +153,9 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
             host = f"[{host}]"
         url = f"{scheme}://{host}:{discovery_info.port}"
         await self.async_set_unique_id(gateway_id)
-        self._abort_if_unique_id_configured(updates={CONF_URL: url})
+        # Sin `updates`: el `gateway_id` es público y el anuncio no está autenticado; si
+        # cambiara la URL guardada, cualquiera en la LAN se llevaría el token de «ha».
+        self._abort_if_unique_id_configured()
         try:
             info = await async_get_gateway_info(async_get_clientsession(self.hass), url)
         except CannotConnect:
