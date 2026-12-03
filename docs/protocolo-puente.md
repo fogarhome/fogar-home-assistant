@@ -64,7 +64,8 @@ Tras el `ready`, la integración abre una conexión con la API WebSocket de **su
 |---|---|---|
 | integración → gateway | `{"type": "ha_ws_opened", "ha_version": "…"}` | Lo manda tras `auth_ok`. Cada uno reinicia el túnel en el gateway (vuelve a sincronizar) |
 | integración → gateway | `{"type": "ha_ws_closed", "reason": "auth_invalid" \| "disabled" \| "unavailable"}` | Lo manda cuando la conexión interna se cae (`unavailable`), HA rechaza al usuario (`auth_invalid`) o el interruptor la corta (`disabled`, issue #5) |
-| gateway → integración | `{"type": "ha_ws", "payload": {…}}` | Manda `payload` a HA tal cual, sin tocar el `id`. Nunca viene partido |
+| gateway → integración | `{"type": "ha_ws", "payload": {…}}` | Manda `payload` a HA tal cual, sin tocar el `id`, **solo si su `type` está en la lista blanca** (ver abajo). Nunca viene partido |
+| integración → gateway | `{"type": "ha_ws", "payload": {"id": n, "type": "result", "success": false, "error": {"code": "not_allowed", "message": "…"}}}` | Respuesta a una orden no permitida: no llega a HA; si trae `id` entero, se contesta con él |
 | integración → gateway | `{"type": "ha_ws", "payload": {…}}` | Cada mensaje de HA, tal cual |
 | integración → gateway | `{"type": "ha_ws_part", "data": "…", "last": false}` | Si el `ha_ws` serializado pasa de 1 MiB: se parte por **caracteres Unicode** (nunca por bytes), en trozos de como mucho **200 000** caracteres, el último con `last: true`, sin intercalar otro mensaje entre los trozos |
 
@@ -76,6 +77,7 @@ Tras el `ready`, la integración abre una conexión con la API WebSocket de **su
 
 - **Nunca reenviar** `auth_required`, `auth` ni `auth_ok`.
 - **Por la conexión del túnel no va nada propio:** ni `ping`, ni suscripciones, ni `supported_features`. Sin `coalesce_messages`: el gateway espera un mensaje de HA por `payload`. Si la integración necesita la API para otra cosa, abre otra conexión.
+- **Lista blanca (gateway → HA):** `unsubscribe_events`, `get_states`, `config/{floor,area,device,entity,label}_registry/list`, `homeassistant/expose_entity/list`; `subscribe_events` solo con `event_type` `state_changed` o `{floor,area,device,entity,label}_registry_updated`; `call_service` solo con los dominio/servicio del catálogo de acciones del gateway (`ALLOWED_SERVICES` en `tunnel.py`). Se registra a WARNING solo el `type`. El contenido de `service_data` y `target` no se valida aquí: eso es del gateway.
 - **Los `id` son del gateway** y empiezan en 1 tras cada `ha_ws_opened`.
 - **Caídas:** tras `ha_ws_closed`, se reintenta con espera de 1 s a 60 s y, al volver, otro `ha_ws_opened`. Si cae el puente con el gateway, se cierra la conexión interna y se reabre cuando vuelva el puente.
 - **Higiene:** el contenido del túnel nunca va al log por encima de DEBUG, y en DEBUG solo el tipo, el `id` y la longitud. Los diagnósticos dicen si el túnel está abierto y cuántos mensajes pasaron, nunca qué.

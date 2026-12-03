@@ -145,16 +145,32 @@ async def test_old_entry_gets_its_unique_id(hass: HomeAssistant) -> None:
     await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_discovery_updates_the_url_when_the_ip_changes(hass: HomeAssistant) -> None:
-    """Sin `single_config_entry`, el descubrimiento llega al flujo y corrige la URL."""
+async def test_discovery_never_changes_the_saved_url(hass: HomeAssistant) -> None:
+    """El `gateway_id` es público: un anuncio con otra IP no puede redirigir el token guardado."""
     entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
                             data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"})
     entry.add_to_hass(hass)
     with patch(INFO) as info:
         result = await _discover(hass, discovery())
     assert result["reason"] == "already_configured"
-    assert entry.data[CONF_URL] == "http://192.168.1.50:8004"
+    assert entry.data[CONF_URL] == "http://192.168.1.60:8004"
     info.assert_not_called()
+
+
+async def test_manual_flow_updates_the_url_of_a_configured_gateway(hass: HomeAssistant) -> None:
+    """A mano la URL la escribe el usuario: sí se corrige."""
+    entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
+                            data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, return_value=GOOD), patch(SETUP, return_value=True):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "http://192.168.1.50:8004"}
+        )
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_URL] == "http://192.168.1.50:8004"
 
 
 async def test_a_second_gateway_can_be_added(hass: HomeAssistant) -> None:

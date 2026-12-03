@@ -31,7 +31,7 @@ Por la tailnet **no hay descubrimiento automático**: el anuncio del gateway usa
 
 ## Varios gateways
 
-Puedes añadir más de un gateway: cada uno es una entrada con sus aparatos, su interruptor y su usuario «Fogar». Un mismo gateway no se añade dos veces: se reconoce por su `gateway_id` (desde la 5.2). Si el gateway está en tu LAN y cambia de IP, Home Assistant corrige la dirección solo al volver a descubrirlo. `fogar.announce` manda cada aparato por el gateway al que pertenece.
+Puedes añadir más de un gateway: cada uno es una entrada con sus aparatos, su interruptor y su usuario «Fogar». Un mismo gateway no se añade dos veces: se reconoce por su `gateway_id` (desde la 5.2). Si el gateway cambia de IP, Home Assistant **no** la corrige solo: el anuncio mDNS no está autenticado y, si pudiera cambiar la dirección guardada, cualquiera en tu red podría llevarse la clave de la integración. Para cambiarla, añade la integración otra vez escribiendo la dirección nueva (el gateway se reconoce por su `gateway_id` y se actualiza la dirección de la entrada existente, sin volver a emparejar); con un gateway anterior a la 5.2, borra la entrada y vuelve a añadirla. Mejor aún: reserva una IP fija para el gateway. `fogar.announce` manda cada aparato por el gateway al que pertenece.
 
 ## Fases
 

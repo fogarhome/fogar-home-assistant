@@ -58,7 +58,7 @@ async def ha(hass: HomeAssistant, aiohttp_server, socket_enabled):
         async for msg in ws:
             data = json.loads(msg.data)
             state.received.append(data)
-            result = state.big if data.get("type") == "big" else []
+            result = state.big if state.big and data["type"] == "get_states" else []
             await ws.send_json(
                 {"id": data["id"], "type": "result", "success": True, "result": result}
             )
@@ -165,6 +165,80 @@ async def test_order_and_result_keep_the_gateway_id(
     await bridge.stop()
 
 
+ALLOWED = [
+    {"type": "get_states"},
+    {"type": "unsubscribe_events", "subscription": 3},
+    {"type": "config/entity_registry/list"},
+    {"type": "homeassistant/expose_entity/list"},
+    {"type": "subscribe_events", "event_type": "state_changed"},
+    {"type": "subscribe_events", "event_type": "label_registry_updated"},
+    {
+        "type": "call_service",
+        "domain": "light",
+        "service": "turn_on",
+        "service_data": {"brightness_pct": 50},
+        "target": {"entity_id": "light.sala"},
+    },
+]
+DENIED = [
+    {"type": "config/auth/create", "name": "x"},
+    {"type": "auth/long_lived_access_token", "client_name": "x", "lifespan": 365},
+    {"type": "config/auth_provider/homeassistant/create"},
+    {"type": "ping"},
+    {"type": ["get_states"]},
+    {},
+    {"type": "subscribe_events"},  # sin event_type: escucharía todo
+    {"type": "subscribe_events", "event_type": "user_added"},
+    {"type": "subscribe_events", "event_type": ["state_changed"]},
+    {"type": "call_service", "domain": "homeassistant", "service": "restart"},
+    {"type": "call_service", "domain": "light", "service": "reload"},
+    {"type": "call_service", "domain": "shell_command", "service": "x"},
+    {"type": "call_service", "domain": {"a": 1}, "service": [1]},
+]
+
+
+async def test_allowed_orders_reach_ha(
+    hass: HomeAssistant, gateway, ha, make_bridge
+) -> None:
+    bridge = make_bridge(gateway)
+    await _next(gateway)  # ha_ws_opened
+    for n, order in enumerate(ALLOWED, 1):
+        await gateway.ws.send_json({"type": "ha_ws", "payload": {**order, "id": n}})
+        reply = await _next(gateway)
+        assert reply["payload"] == {
+            "id": n, "type": "result", "success": True, "result": []
+        }
+    assert ha.received[1:] == [{**o, "id": n} for n, o in enumerate(ALLOWED, 1)]
+    await bridge.stop()
+
+
+async def test_orders_outside_the_whitelist_never_reach_ha(
+    hass: HomeAssistant,
+    gateway,
+    ha,
+    make_bridge,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bridge = make_bridge(gateway)
+    await _next(gateway)  # ha_ws_opened
+    for n, order in enumerate(DENIED, 1):
+        await gateway.ws.send_json(
+            {"type": "ha_ws", "payload": {**order, "id": n, "secret": "s3cr3t"}}
+        )
+        reply = await _next(gateway)
+        assert reply["type"] == "ha_ws"
+        assert reply["payload"]["id"] == n
+        assert reply["payload"]["type"] == "result"
+        assert reply["payload"]["success"] is False
+        assert reply["payload"]["error"]["code"] == "not_allowed"
+    # A HA solo le llegó el `auth`.
+    assert ha.received == [{"type": "auth", "access_token": HA_TOKEN}]
+    assert bridge.tunnel_messages == 0
+    assert "orden no permitida" in caplog.text
+    assert "s3cr3t" not in caplog.text and "light" not in caplog.text
+    await bridge.stop()
+
+
 async def test_big_message_arrives_split_by_characters(
     hass: HomeAssistant, gateway, ha, make_bridge
 ) -> None:
@@ -172,7 +246,7 @@ async def test_big_message_arrives_split_by_characters(
     ha.big = "ñ😀á" * 200_000
     bridge = make_bridge(gateway)
     await _next(gateway)  # ha_ws_opened
-    await gateway.ws.send_json({"type": "ha_ws", "payload": {"id": 1, "type": "big"}})
+    await gateway.ws.send_json({"type": "ha_ws", "payload": {"id": 1, "type": "get_states"}})
     parts = []
     while True:
         msg = await _next(gateway)

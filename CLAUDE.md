@@ -13,7 +13,7 @@ Guía para Claude Code en este repo: la integración `fogar` de Home Assistant (
 
 Hechas y en `main`: I1 (#2), I2 (#3, #4), I3 (#5), I4 entera (#6, #7, #8 `fogar.announce` y el sensor «Conectado» con los eventos `device_*`) y el zeroconf de #9. Decisión tomada: el túnel conecta con HA por red, a loopback.
 
-Queda de **#9**: marca e iconos, releases, escala de calidad y documentación de usuario. Ya no hay `single_config_entry` (decisión de Sito, 2026-12-03): admite varios gateways, uno por entrada (`unique_id` = `gateway_id`; sin él, no dos entradas con la misma URL), y el descubrimiento corrige la URL si cambia la IP. Todo lo global (la acción `fogar.announce`) busca la entrada de cada aparato, nunca `entries[0]`.
+Queda de **#9**: marca e iconos, releases, escala de calidad y documentación de usuario. Ya no hay `single_config_entry` (decisión de Sito, 2026-12-03): admite varios gateways, uno por entrada (`unique_id` = `gateway_id`; sin él, no dos entradas con la misma URL), y el descubrimiento **no** corrige la URL si cambia la IP (el anuncio mDNS no está autenticado: redirigiría el token); solo la corrige el flujo manual, donde la escribe el usuario. Todo lo global (la acción `fogar.announce`) busca la entrada de cada aparato, nunca `entries[0]`.
 
 ## Comandos
 
@@ -61,9 +61,9 @@ El venv se crea con `uv venv --python 3.13 .venv` (con el Python 3.12 del sistem
 ## Reglas que no se rompen
 
 - **Ningún token sale de donde vive.** El `token` del gateway (`fgr_…`) y los tokens de HA del usuario «Fogar» nunca van al log, a los diagnósticos ni a Obsidian, tampoco como prefijo. Para correlacionar, el `client_id`.
-- **El túnel es transparente.** Los `id` del gateway se reenvían sin tocar; nunca se reenvía `auth*`; por la conexión del túnel no va nada propio; los trozos se cortan por caracteres, nunca por bytes.
+- **El túnel es transparente, salvo la lista blanca.** Los `id` del gateway se reenvían sin tocar; nunca se reenvía `auth*`; por la conexión del túnel no va nada propio; los trozos se cortan por caracteres, nunca por bytes.
 - **El contenido de HA no va al log.** Nombres, estados y atributos que pasan por el túnel nunca van por encima de DEBUG, y en DEBUG solo tipo, `id` y longitud.
-- **La integración no decide sobre el control.** El catálogo de acciones y la política viven en el gateway. Aquí no se filtran órdenes por contenido; lo único que se hace es cortar el túnel entero (interruptor, #5).
+- **La integración no decide sobre el control.** El catálogo de acciones y la política viven en el gateway. Aquí no se interpreta ni se valida el contenido de las órdenes, pero «Fogar» es administrador en HA, así que `tunnel.py` solo deja pasar los `type` que el gateway usa (`ALLOWED_TYPES`, `subscribe_events` solo con los `event_type` de `ALLOWED_EVENTS`, `call_service` solo con los dominio/servicio de `ALLOWED_SERVICES`, copia del `CATALOG` del gateway). Lo demás se contesta al gateway con un `result` `success: false` y `error.code: not_allowed`. Si el gateway añade una orden o una acción, se amplía la lista aquí. Además, el interruptor corta el túnel entero (#5).
 - **Los cierres 4000–4899 no reconectan.** 4010 y 4200 piden reauth. 4011 crea una *repair issue*. 4201 deja el log claro. El resto reconecta con espera de 1 s a 60 s.
 - **Si algo del gateway no cuadra con §17, no lo arregles aquí con un apaño:** abre una issue en fogar-gateway o avisa a Sito.
 

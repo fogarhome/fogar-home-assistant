@@ -5,8 +5,12 @@ túnel, se autentica con el usuario «Fogar» y reenvía los mensajes en los dos
 tocarlos (§17 de client-protocol.md del gateway). Por esa conexión no va nada propio, y
 `auth_required`, `auth` y `auth_ok` nunca llegan al gateway.
 
-Todo lo que el túnel manda al gateway sale de una sola tarea (`_run`): los `ha_ws_part`
-de un mensaje nunca se intercalan con otro.
+Del gateway a HA solo pasan los tipos de orden que el gateway usa (`ALLOWED_*`): «Fogar» es
+administrador en HA, así que un gateway comprometido o un token `ha` robado no deben poder
+mandar nada más. Lo demás se contesta como un comando fallido (`not_allowed`) sin llegar a HA.
+
+Todo lo que el túnel manda al gateway sale con `_send_lock` cogido (la tarea `_run`, o la
+respuesta `not_allowed`): los `ha_ws_part` de un mensaje nunca se intercalan con otro.
 
 Del contenido solo va al log, en DEBUG, el tipo, el `id` y la longitud. El token, nunca.
 """
@@ -38,9 +42,89 @@ MAX_FRAME_BYTES = 1024 * 1024
 PART_CHARS = 200_000
 AUTH_TIMEOUT_S = 10
 
+# Lista blanca de órdenes gateway → HA. Sale del gateway (feature/home-assistant,
+# services/ha/): client.py (`subscribe_events`, `unsubscribe_events`), home.py (`_REGISTRIES`,
+# `_EXPOSE`, `get_states`, `call_service`) y actions.py (`CATALOG`). Ampliar el gateway obliga
+# a ampliar esto: lo que falte se ve como un WARNING `orden no permitida`.
+ALLOWED_TYPES = frozenset(
+    {
+        "unsubscribe_events",
+        "get_states",
+        "config/floor_registry/list",
+        "config/area_registry/list",
+        "config/device_registry/list",
+        "config/entity_registry/list",
+        "config/label_registry/list",
+        "homeassistant/expose_entity/list",
+    }
+)
+# `subscribe_events` solo con estos `event_type` (sin él, HA mandaría todos los eventos).
+ALLOWED_EVENTS = frozenset(
+    {
+        "state_changed",
+        "floor_registry_updated",
+        "area_registry_updated",
+        "device_registry_updated",
+        "entity_registry_updated",
+        "label_registry_updated",
+    }
+)
+_ONOFF = ("turn_on", "turn_off", "toggle")
+# `call_service`: dominio → servicios del CATALOG de actions.py del gateway.
+ALLOWED_SERVICES: dict[str, frozenset[str]] = {
+    domain: frozenset(services)
+    for domain, services in {
+        "light": _ONOFF,
+        "switch": _ONOFF,
+        "input_boolean": _ONOFF,
+        "fan": (*_ONOFF, "set_percentage"),
+        "cover": ("open_cover", "close_cover", "stop_cover", "set_cover_position"),
+        "climate": ("set_temperature", "set_hvac_mode", "turn_on", "turn_off"),
+        "media_player": (
+            "media_play",
+            "media_pause",
+            "media_stop",
+            "media_next_track",
+            "media_previous_track",
+            "volume_set",
+            "volume_mute",
+            "turn_on",
+            "turn_off",
+        ),
+        "scene": ("turn_on",),
+        "script": ("turn_on",),
+        "button": ("press",),
+        "input_button": ("press",),
+        "lock": ("lock", "unlock", "open"),
+        "alarm_control_panel": (
+            "alarm_arm_home",
+            "alarm_arm_away",
+            "alarm_arm_night",
+            "alarm_disarm",
+        ),
+        "valve": ("close_valve", "open_valve", "set_valve_position"),
+        "siren": ("turn_on", "turn_off"),
+    }.items()
+}
+
 
 def _type(message: Any) -> Any:
     return message.get("type") if isinstance(message, dict) else None
+
+
+def _str(value: Any) -> str:
+    """`value` si es texto; si no, "" (no está en ninguna lista y no falla al buscarlo)."""
+    return value if isinstance(value, str) else ""
+
+
+def _allowed(payload: dict[str, Any]) -> bool:
+    kind = payload.get("type")
+    if kind == "subscribe_events":
+        return _str(payload.get("event_type")) in ALLOWED_EVENTS
+    if kind == "call_service":
+        services = ALLOWED_SERVICES.get(_str(payload.get("domain")), frozenset())
+        return _str(payload.get("service")) in services
+    return _str(kind) in ALLOWED_TYPES
 
 
 class HaTunnel:
@@ -59,6 +143,8 @@ class HaTunnel:
         self._task: asyncio.Task[None] | None = None
         self._ha_ws: aiohttp.ClientWebSocketResponse | None = None
         self.state = TUNNEL_CLOSED
+        # Un mensaje al gateway (a veces en trozos) no se intercala con otro.
+        self._send_lock = asyncio.Lock()
         # Mensajes reenviados, en los dos sentidos.
         self.messages = 0
 
@@ -95,7 +181,10 @@ class HaTunnel:
         self._set_state(TUNNEL_CLOSED)
 
     async def to_ha(self, payload: dict[str, Any]) -> None:
-        """Una orden del gateway, a HA tal cual (sin tocar el `id`)."""
+        """Una orden del gateway, a HA tal cual (sin tocar el `id`) si está en la lista blanca."""
+        if not _allowed(payload):
+            await self._reject(payload)
+            return
         ws = self._ha_ws
         text = json.dumps(payload)
         _LOGGER.debug(
@@ -113,6 +202,32 @@ class HaTunnel:
             _LOGGER.debug("No se pudo mandar la orden a HA: %s", type(err).__name__)
             return
         self.messages += 1
+
+    async def _reject(self, payload: dict[str, Any]) -> None:
+        """Una orden no permitida no llega a HA; el gateway recibe un `result` fallido, como de HA.
+
+        Al log solo va el `type` (acotado), nunca el contenido.
+        """
+        _LOGGER.warning(
+            "Túnel: orden no permitida del gateway (type=%.64r)", _type(payload)
+        )
+        msg_id = payload.get("id")
+        if self._send is None or not isinstance(msg_id, int) or isinstance(msg_id, bool):
+            return
+        reply = {
+            "id": msg_id,
+            "type": "result",
+            "success": False,
+            "error": {
+                "code": "not_allowed",
+                "message": "Orden no permitida por la integración Fogar",
+            },
+        }
+        try:
+            async with self._send_lock:
+                await self._send_json({"type": "ha_ws", "payload": reply})
+        except (aiohttp.ClientError, ConnectionError) as err:
+            _LOGGER.debug("No se pudo contestar al gateway: %s", type(err).__name__)
 
     async def _send_json(self, message: dict[str, Any]) -> None:
         assert self._send is not None
@@ -203,16 +318,17 @@ class HaTunnel:
             len(text),
         )
         assert self._send is not None
-        if len(text.encode()) <= MAX_FRAME_BYTES:
-            await self._send(text)
-        else:
-            for start in range(0, len(text), PART_CHARS):
-                end = start + PART_CHARS
-                await self._send_json(
-                    {
-                        "type": "ha_ws_part",
-                        "data": text[start:end],
-                        "last": end >= len(text),
-                    }
-                )
+        async with self._send_lock:
+            if len(text.encode()) <= MAX_FRAME_BYTES:
+                await self._send(text)
+            else:
+                for start in range(0, len(text), PART_CHARS):
+                    end = start + PART_CHARS
+                    await self._send_json(
+                        {
+                            "type": "ha_ws_part",
+                            "data": text[start:end],
+                            "last": end >= len(text),
+                        }
+                    )
         self.messages += 1
