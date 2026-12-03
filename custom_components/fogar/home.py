@@ -17,6 +17,7 @@ from datetime import timedelta
 import json
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
 
@@ -31,6 +32,7 @@ from .const import BACKOFF_INITIAL, BACKOFF_MAX, CONF_CLIENT_ID, CONF_TOKEN, CON
 _LOGGER = logging.getLogger(__name__)
 
 DEVICES_PATH = "/home/devices"
+MAX_ANNOUNCE_LENGTH = 1000  # §18: el gateway rechaza más (422 `invalid_params`)
 EVENTS_PATH = "/events"
 # Respaldo lento: los aparatos nuevos llegan antes por los eventos.
 DEVICES_REFRESH = timedelta(minutes=15)
@@ -43,6 +45,14 @@ EVENT_FIELDS: dict[str, tuple[str, ...]] = {
     "turn_start": ("conversation", "turn_id", "origin"),
     "turn_end": ("conversation", "turn_id", "reason", "message_id"),
 }
+
+
+class AnnounceError(Exception):
+    """El gateway no aceptó el aviso. `code` es el del gateway (§18) o `unreachable`/`http_<n>`."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class FogarHome:
@@ -88,6 +98,33 @@ class FogarHome:
             for d in data
             if isinstance(d, dict) and d.get("id") and d["id"] != self._own_id
         }
+
+    async def async_say(self, device_id: str, text: str) -> None:
+        """Dice `text` por un aparato del hogar sin pasar por el agente (`home:announce`, §18).
+
+        El texto nunca va al log. Un 202 dice que el aviso quedó en cola, no que ya sonó.
+        """
+        session = async_get_clientsession(self._hass)
+        url = f"{self._base_url}{DEVICES_PATH}/{quote(device_id, safe='')}/say"
+        try:
+            async with session.post(
+                url, json={"text": text}, headers=self._headers, timeout=REQUEST_TIMEOUT
+            ) as resp:
+                if resp.status == 202:
+                    return
+                try:
+                    body = await resp.json(content_type=None)
+                except ValueError:
+                    body = None
+                status = resp.status
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise AnnounceError("unreachable") from err
+        detail = body.get("detail") if isinstance(body, dict) else None
+        if isinstance(detail, dict):
+            detail = detail.get("code")
+        if status == 401:
+            detail = "unauthorized"
+        raise AnnounceError(detail if isinstance(detail, str) and detail else f"http_{status}")
 
     @callback
     def start(self) -> None:

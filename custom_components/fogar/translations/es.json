@@ -50,5 +50,59 @@
       "title": "A Fogar le falta el permiso del puente",
       "description": "El gateway cerró el puente porque este Home Assistant no tiene el permiso `homeassistant:bridge`. Vuelve a emparejar con `fogar-gw pair --type ha`, o añádelo con `fogar-gw clients edit <ref> --set 'scopes:=[..., \"homeassistant:bridge\"]'`."
     }
+  },
+  "services": {
+    "announce": {
+      "name": "Anunciar",
+      "description": "Dice un texto por aparatos de Fogar (altavoz, tele…) sin pasar por el asistente. Necesita el permiso `home:announce`.",
+      "fields": {
+        "device_id": {
+          "name": "Aparatos",
+          "description": "Los aparatos de Fogar que hablan."
+        },
+        "message": {
+          "name": "Mensaje",
+          "description": "Qué decir (hasta 1000 caracteres)."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Fogar no está configurado."
+    },
+    "announce_not_a_fogar_device": {
+      "message": "{device} no es un aparato de Fogar."
+    },
+    "announce_missing_scope": {
+      "message": "Este Home Assistant no tiene permiso para anunciar. Vuelve a emparejar con `fogar-gw pair --type ha`, o ejecuta `fogar-gw clients edit <ref> --set 'scopes:=[..., \"home:announce\"]'`."
+    },
+    "announce_device_offline": {
+      "message": "{device} no está conectado al gateway ahora mismo."
+    },
+    "announce_device_no_audio": {
+      "message": "{device} está conectado pero no puede reproducir audio."
+    },
+    "announce_push_disabled": {
+      "message": "{device} tiene los avisos apagados."
+    },
+    "announce_tts_unavailable": {
+      "message": "La voz del gateway (TTS) está apagada o no disponible."
+    },
+    "announce_device_not_found": {
+      "message": "El gateway no conoce {device}."
+    },
+    "announce_device_not_allowed": {
+      "message": "{device} es un aparato personal; solo los del hogar pueden anunciar."
+    },
+    "announce_unauthorized": {
+      "message": "El gateway rechaza a este Home Assistant; hay que emparejarlo de nuevo."
+    },
+    "announce_unreachable": {
+      "message": "No se llega al gateway."
+    },
+    "announce_failed": {
+      "message": "El gateway no pudo anunciar por {device} ({code})."
+    }
   }
 }

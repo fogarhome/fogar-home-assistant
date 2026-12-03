@@ -1,0 +1,14 @@
+announce:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: fogar
+          multiple: true
+    message:
+      required: true
+      example: "La lavadora ha terminado"
+      selector:
+        text:
+          multiline: true

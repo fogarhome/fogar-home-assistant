@@ -28,7 +28,16 @@ CLIENT_TYPE = "ha"
 # es el permiso de `/ws/ha`: sin él el gateway cierra con 4011. No se pide `home:control`:
 # la integración solo transporta, quien decide el control es el gateway.
 SCOPE_BRIDGE = "homeassistant:bridge"
-REQUESTED_SCOPES = ("conversations:read", "conversations:write", "home:read", SCOPE_BRIDGE)
+# `home:announce` (gateway 5.2, §18): hablar por un aparato del hogar con `POST /home/devices/{id}/say`.
+# Es opcional: sin él todo funciona menos la acción `fogar.announce`.
+SCOPE_ANNOUNCE = "home:announce"
+REQUESTED_SCOPES = (
+    "conversations:read",
+    "conversations:write",
+    "home:read",
+    SCOPE_BRIDGE,
+    SCOPE_ANNOUNCE,
+)
 
 WELL_KNOWN_PATH = "/.well-known/fogar-gateway"
 PAIR_PATH = "/pair"
