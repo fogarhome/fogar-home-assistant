@@ -6,13 +6,14 @@ import logging
 
 import voluptuous as vol
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN
-from .home import MAX_ANNOUNCE_LENGTH, AnnounceError
+from .home import MAX_ANNOUNCE_LENGTH, AnnounceError, FogarHome
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,28 +44,38 @@ _ERRORS = {
 
 async def _async_announce(call: ServiceCall) -> None:
     hass = call.hass
-    entries = hass.config_entries.async_loaded_entries(DOMAIN)
-    if not entries:
+    if not hass.config_entries.async_loaded_entries(DOMAIN):
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_loaded")
-    home = entries[0].runtime_data.home
-    known = home.coordinator.data or {}
     registry = dr.async_get(hass)
     message: str = call.data[ATTR_MESSAGE]
 
-    targets: list[tuple[str, str]] = []  # (id de Fogar, nombre)
+    # Puede haber varios gateways: cada aparato va por el de su entrada.
+    targets: list[tuple[FogarHome, str, str]] = []  # (gateway, id de Fogar, nombre)
     for ha_id in call.data[ATTR_DEVICE_ID]:
         device = registry.async_get(ha_id)
         fogar_id = next((i for d, i in device.identifiers if d == DOMAIN), None) if device else None
-        if fogar_id is None or fogar_id not in known:
+        home = None
+        if device is not None and fogar_id is not None:
+            for entry_id in device.config_entries:
+                entry = hass.config_entries.async_get_entry(entry_id)
+                if (
+                    entry is not None
+                    and entry.domain == DOMAIN
+                    and entry.state is ConfigEntryState.LOADED
+                    and fogar_id in (entry.runtime_data.home.coordinator.data or {})
+                ):
+                    home = entry.runtime_data.home
+                    break
+        if home is None:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="announce_not_a_fogar_device",
                 translation_placeholders={"device": ha_id},
             )
-        targets.append((fogar_id, device.name_by_user or device.name or fogar_id))
+        targets.append((home, fogar_id, device.name_by_user or device.name or fogar_id))
 
     failure: HomeAssistantError | None = None
-    for fogar_id, name in targets:  # una llamada por aparato (§18); se intentan todos
+    for home, fogar_id, name in targets:  # una llamada por aparato (§18); se intentan todos
         try:
             await home.async_say(fogar_id, message)
         except AnnounceError as err:

@@ -143,3 +143,37 @@ async def test_old_entry_gets_its_unique_id(hass: HomeAssistant) -> None:
         await hass.async_block_till_done()
     assert entry.unique_id == GW_ID
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_discovery_updates_the_url_when_the_ip_changes(hass: HomeAssistant) -> None:
+    """Sin `single_config_entry`, el descubrimiento llega al flujo y corrige la URL."""
+    entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
+                            data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"})
+    entry.add_to_hass(hass)
+    with patch(INFO) as info:
+        result = await _discover(hass, discovery())
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_URL] == "http://192.168.1.50:8004"
+    info.assert_not_called()
+
+
+async def test_a_second_gateway_can_be_added(hass: HomeAssistant) -> None:
+    MockConfigEntry(domain=DOMAIN, version=2, unique_id="otro-gateway",
+                    data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"}).add_to_hass(hass)
+    with patch(INFO, return_value=GOOD):
+        result = await _discover(hass, discovery())
+    assert result["step_id"] == "pair"
+
+
+async def test_old_gateway_cannot_be_added_twice_by_url(hass: HomeAssistant) -> None:
+    MockConfigEntry(domain=DOMAIN, version=2,
+                    data={CONF_URL: "http://mi-servidor:8004", CONF_TOKEN: "t"}).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, return_value=GatewayInfo(version="5.1.2")):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "http://mi-servidor:8004"}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"

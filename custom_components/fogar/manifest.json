@@ -1,15 +1,20 @@
 {
   "domain": "fogar",
   "name": "Fogar",
-  "codeowners": ["@fogarhome"],
+  "codeowners": [
+    "@fogarhome"
+  ],
   "config_flow": true,
-  "dependencies": ["conversation"],
+  "dependencies": [
+    "conversation"
+  ],
   "documentation": "https://github.com/fogarhome/fogar-home-assistant",
   "integration_type": "hub",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/fogarhome/fogar-home-assistant/issues",
   "requirements": [],
-  "single_config_entry": true,
-  "version": "0.3.0",
-  "zeroconf": ["_fogar-gateway._tcp.local."]
+  "version": "0.4.0",
+  "zeroconf": [
+    "_fogar-gateway._tcp.local."
+  ]
 }
