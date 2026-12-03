@@ -12,6 +12,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import (
     CannotConnect,
@@ -66,6 +67,10 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
             except NotAFogarGateway:
                 errors["base"] = "not_fogar"
             else:
+                if info.gateway_id:
+                    # Mismo `unique_id` que por descubrimiento: no se vuelve a ofrecer.
+                    await self.async_set_unique_id(info.gateway_id)
+                    self._abort_if_unique_id_configured(updates={CONF_URL: url})
                 self._url = url
                 self._gateway_name = info.name or urlsplit(url).hostname or "Fogar"
                 return await self.async_step_pair()
@@ -123,6 +128,38 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
             description_placeholders={"gateway": self._gateway_name},
         )
+
+    async def async_step_zeroconf(
+        self, discovery_info: ZeroconfServiceInfo
+    ) -> ConfigFlowResult:
+        """El gateway se anuncia por mDNS (`_fogar-gateway._tcp`, 5.2): solo falta el código."""
+        props = discovery_info.properties
+        gateway_id = props.get("gateway_id")
+        if not gateway_id:
+            # Anterior a la 5.2: sin identificador fijo no se ofrece (§ «Anuncio mDNS»).
+            return self.async_abort(reason="no_gateway_id")
+        scheme = "https" if props.get("https") == "1" else "http"
+        host = discovery_info.host
+        if ":" in host:  # IPv6
+            host = f"[{host}]"
+        url = f"{scheme}://{host}:{discovery_info.port}"
+        await self.async_set_unique_id(gateway_id)
+        self._abort_if_unique_id_configured(updates={CONF_URL: url})
+        try:
+            info = await async_get_gateway_info(async_get_clientsession(self.hass), url)
+        except CannotConnect:
+            return self.async_abort(reason="cannot_connect")
+        except NotAFogarGateway:
+            return self.async_abort(reason="not_fogar")
+        if info.gateway_id != gateway_id:
+            # La dirección anunciada llega a otro gateway: no se fía.
+            return self.async_abort(reason="not_fogar")
+        self._url = url
+        # «Fogar Gateway (green-house)» → lo que se enseña en «Descubiertos».
+        name = discovery_info.name.split("._fogar-gateway", 1)[0] or "Fogar"
+        self._gateway_name = name
+        self.context["title_placeholders"] = {"name": name}
+        return await self.async_step_pair()
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]

@@ -11,9 +11,9 @@ Guía para Claude Code en este repo: la integración `fogar` de Home Assistant (
 
 ## Orden de trabajo
 
-Hechas y en `main`: I1 (#2), I2 (#3 usuario «Fogar», #4 túnel), I3 (#5 interruptor) y de la I4, #6 (aparatos y eventos) y #7 (agente de conversación). Decisión tomada: el túnel conecta con HA por red, a loopback.
+Hechas y en `main`: I1 (#2), I2 (#3, #4), I3 (#5), I4 entera (#6, #7, #8 `fogar.announce` y el sensor «Conectado» con los eventos `device_*`) y el zeroconf de #9. Decisión tomada: el túnel conecta con HA por red, a loopback.
 
-Lo que queda espera al gateway: **#8** (`notify`, falta el endpoint) y **#9** (falta el anuncio mDNS).
+Queda de **#9**: marca e iconos, releases, escala de calidad y documentación de usuario. Sigue `single_config_entry`: con una entrada ya creada, el descubrimiento no corrige la URL si cambia la IP (decisión pendiente de Sito).
 
 ## Comandos
 

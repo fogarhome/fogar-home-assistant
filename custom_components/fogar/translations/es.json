@@ -27,8 +27,13 @@
     },
     "abort": {
       "single_instance_allowed": "Home Assistant ya está conectado a un gateway de Fogar.",
-      "reauth_successful": "Emparejado de nuevo."
-    }
+      "reauth_successful": "Emparejado de nuevo.",
+      "no_gateway_id": "Este gateway de Fogar es anterior a la 5.2; añádelo escribiendo su dirección.",
+      "cannot_connect": "No se llega al gateway.",
+      "not_fogar": "La dirección anunciada no responde como ese gateway de Fogar.",
+      "already_configured": "Este gateway de Fogar ya está configurado."
+    },
+    "flow_title": "{name}"
   },
   "entity": {
     "binary_sensor": {

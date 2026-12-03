@@ -2,8 +2,8 @@
 
 Integración de Home Assistant que une tu casa con un [gateway de Fogar](https://github.com/fogarhome/fogar-gateway), esté el gateway en casa o en un servidor.
 
-> En desarrollo (fases I1 a I3 hechas): alta, puente, túnel de la API de Home Assistant e interruptor para cortarlo. El control de la casa lo decide el gateway.
-> El puente (`/ws/ha`) solo existe en la rama `feature/home-assistant` de fogar-gateway (I0, I2 e I3 hechas, sin publicar). Contra un gateway publicado (5.1.x), el alta avisa de que el código no da permiso para el puente.
+> En desarrollo (I1 a I4 hechas, I5 a medias): alta (también por descubrimiento), puente, túnel de la API de Home Assistant, interruptor para cortarlo, aparatos de Fogar con su sensor de conexión, eventos, agente de Assist y la acción `fogar.announce`. El control de la casa lo decide el gateway.
+> Necesita un gateway 5.2 (rama `feature/home-assistant` de fogar-gateway, sin publicar). Contra un gateway 5.1.x, el alta avisa de que el código no da permiso para el puente.
 
 ## Cómo funciona
 
@@ -15,8 +15,8 @@ Integración de Home Assistant que une tu casa con un [gateway de Fogar](https:/
 
 1. HACS → menú → *Repositorios personalizados* → `https://github.com/fogarhome/fogar-home-assistant`, categoría *Integración*.
 2. Instala **Fogar** y reinicia Home Assistant.
-3. *Ajustes → Dispositivos y servicios → Añadir integración → Fogar*.
-4. Escribe la dirección del gateway (`host`, `host:puerto` o `https://…`).
+3. Si el gateway está en tu red, aparece en *Ajustes → Dispositivos y servicios → Descubiertos*: pulsa *Configurar* y salta al paso 5.
+4. Si no, *Añadir integración → Fogar* y escribe la dirección del gateway (`host`, `host:puerto` o `https://…`).
 5. En el gateway, abre un código (`fogar-gw pair` o el panel web) y escríbelo.
 
 ## Fases
@@ -26,10 +26,21 @@ Integración de Home Assistant que une tu casa con un [gateway de Fogar](https:/
 | I1 | Alta, emparejamiento, conexión saliente con reconexión, sensor de conexión y diagnósticos | Hecha (#2) | I0 hecha |
 | I2 | Usuario de sistema "Fogar" y túnel de la API WebSocket de Home Assistant | Hecha (#3, #4) | Hecha |
 | I3 | Control desde el gateway e interruptor para cortar el túnel | Hecha (#5): interruptor «Acceso de Fogar a la casa» | Hecha (catálogo, política y registro viven en el gateway) |
-| I4 | Aparatos de Fogar como dispositivos, eventos `fogar_*`, agente de conversación de Assist y `notify` | Hechos #6 y #7; #8 espera al gateway | `notify` sin endpoint |
-| I5 | Descubrimiento automático (zeroconf) y publicación en HACS | #9 | Falta el anuncio mDNS |
+| I4 | Aparatos de Fogar como dispositivos (con sensor «Conectado»), eventos `fogar_*`, agente de conversación de Assist y acción `fogar.announce` | Hecha (#6, #7, #8) | Hecha (5.2: `say`, `connected`, `device_*`) |
+| I5 | Descubrimiento automático (zeroconf) y publicación en HACS | Zeroconf hecho; falta marca, releases, calidad y documentación (#9) | Hecha (5.2: anuncio mDNS) |
 
 El protocolo está en [`docs/protocolo-puente.md`](docs/protocolo-puente.md).
+
+## Hablar por un aparato
+
+```yaml
+action: fogar.announce
+data:
+  device_id: <aparato de Fogar>
+  message: La lavadora ha terminado
+```
+
+Necesita el permiso `home:announce` (lo propone `fogar-gw pair --type ha`). El aparato tiene que estar conectado, con audio y con los avisos encendidos.
 
 ## Desarrollo
 
