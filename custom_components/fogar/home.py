@@ -217,6 +217,43 @@ class FogarHome:
         return event_id, data
 
     @callback
+    def _device_event(self, kind: str, event: dict[str, Any]) -> None:
+        """Eventos `device_*` (gateway 5.2, §18): la lista de aparatos al día sin releerla."""
+        device_id = event.get("device_id")
+        if not isinstance(device_id, str) or not device_id or device_id == self._own_id:
+            return
+        if self.coordinator.data is None:
+            return  # todavía no hay lista: la primera lectura ya lo trae
+        devices = dict(self.coordinator.data)
+        if kind in ("device_added", "device_updated"):
+            device = event.get("device")
+            if not isinstance(device, dict):
+                return
+            devices[device_id] = {**device, "id": device_id}
+        elif kind == "device_removed":
+            if devices.pop(device_id, None) is None:
+                return
+        elif kind in ("device_connected", "device_disconnected"):
+            current = devices.get(device_id)
+            connected = kind == "device_connected"
+            if current is None:
+                # Un aparato que no se conoce: se relee la lista (con antirrebote).
+                self._hass.async_create_task(self.coordinator.async_request_refresh())
+            else:
+                devices[device_id] = {
+                    **current,
+                    "connected": connected,
+                    "connected_since": event.get("connected_since") if connected else None,
+                }
+            # Solo el id: para automatizaciones («cuando se conecte el altavoz…»).
+            self._hass.bus.async_fire(f"{DOMAIN}_{kind}", {"device_id": device_id})
+            if current is None:
+                return
+        else:
+            return
+        self.coordinator.async_set_updated_data(devices)
+
+    @callback
     def _handle(self, raw: str, event_id: str | None) -> None:
         try:
             event = json.loads(raw)
@@ -230,6 +267,9 @@ class FogarHome:
         _LOGGER.debug("Evento de Fogar: %s (id %s)", kind, event_id)
         if kind == "resync":
             self._hass.async_create_task(self.coordinator.async_request_refresh())
+            return
+        if isinstance(kind, str) and kind.startswith("device_"):
+            self._device_event(kind, event)
             return
         fields = EVENT_FIELDS.get(str(kind))
         if fields is None:

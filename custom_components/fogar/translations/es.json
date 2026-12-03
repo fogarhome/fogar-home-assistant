@@ -37,6 +37,9 @@
       },
       "device_active": {
         "name": "Activo"
+      },
+      "device_connected": {
+        "name": "Conectado"
       }
     },
     "switch": {
