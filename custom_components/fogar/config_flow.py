@@ -76,6 +76,10 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                     # Mismo `unique_id` que por descubrimiento: no se vuelve a ofrecer.
                     await self.async_set_unique_id(info.gateway_id)
                     self._abort_if_unique_id_configured(updates={CONF_URL: url})
+                else:
+                    # Gateway anterior a la 5.2, sin id fijo: al menos no dos veces la misma URL
+                    # (dos entradas en el mismo gateway se echarían una a otra con 4201).
+                    self._async_abort_entries_match({CONF_URL: url})
                 self._url = url
                 self._gateway_name = info.name or urlsplit(url).hostname or "Fogar"
                 return await self.async_step_pair()

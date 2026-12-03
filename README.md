@@ -16,8 +16,22 @@ Integración de Home Assistant que une tu casa con un [gateway de Fogar](https:/
 1. HACS → menú → *Repositorios personalizados* → `https://github.com/fogarhome/fogar-home-assistant`, categoría *Integración*.
 2. Instala **Fogar** y reinicia Home Assistant.
 3. Si el gateway está en tu red, aparece en *Ajustes → Dispositivos y servicios → Descubiertos*: pulsa *Configurar* y salta al paso 5.
-4. Si no, *Añadir integración → Fogar* y escribe la dirección del gateway (`host`, `host:puerto` o `https://…`). Sin esquema prueba primero `https://` y luego `http://`. Si el gateway está en tu tailnet con `fogar-gw access setup`, Home Assistant tiene que estar en la tailnet (complemento de Tailscale en HA OS, o Tailscale en el equipo de HA Container) y la dirección es `<equipo>.<tailnet>.ts.net`; por la tailnet no hay descubrimiento.
+4. Si no, *Añadir integración → Fogar* y escribe la dirección del gateway (`host`, `host:puerto` o `https://…`). Sin esquema prueba primero `https://` y luego `http://`.
 5. En el gateway, abre un código (`fogar-gw pair` o el panel web) y escríbelo.
+
+## Conectar por Tailscale
+
+Si el gateway no está en la misma red que Home Assistant (en un servidor, o en casa pero solo accesible por la tailnet), conecta por Tailscale:
+
+1. Mete Home Assistant en tu tailnet: en HA OS, con el complemento oficial de Tailscale; en HA Container, con Tailscale instalado en el equipo.
+2. En el gateway, activa HTTPS en la tailnet con `fogar-gw access setup`. Con eso, el `http://` de la tailnet deja de responder: hay que entrar por `https://`.
+3. En *Añadir integración → Fogar*, escribe `<equipo>.<tailnet>.ts.net` (sin esquema: la integración prueba `https://` primero, en el puerto 8004).
+
+Por la tailnet **no hay descubrimiento automático**: el anuncio del gateway usa multicast (mDNS), y Tailscale no lo lleva. La dirección se escribe a mano una sola vez. La conexión la abre siempre Home Assistant hacia el gateway; el gateway no necesita llegar a tu Home Assistant.
+
+## Varios gateways
+
+Puedes añadir más de un gateway: cada uno es una entrada con sus aparatos, su interruptor y su usuario «Fogar». Un mismo gateway no se añade dos veces: se reconoce por su `gateway_id` (desde la 5.2). Si el gateway está en tu LAN y cambia de IP, Home Assistant corrige la dirección solo al volver a descubrirlo. `fogar.announce` manda cada aparato por el gateway al que pertenece.
 
 ## Fases
 

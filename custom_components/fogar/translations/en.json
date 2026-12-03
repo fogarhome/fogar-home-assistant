@@ -26,7 +26,6 @@
       "missing_bridge_scope": "The code does not grant the bridge permission. Open it with `fogar-gw pair --type ha` and try again."
     },
     "abort": {
-      "single_instance_allowed": "Home Assistant is already connected to a Fogar gateway.",
       "reauth_successful": "Paired again.",
       "no_gateway_id": "This Fogar gateway is older than 5.2; add it by typing its address.",
       "cannot_connect": "Could not reach the gateway.",
@@ -56,7 +55,7 @@
   "issues": {
     "missing_bridge_scope": {
       "title": "Fogar is missing the bridge permission",
-      "description": "The gateway closed the bridge because this Home Assistant device lacks the `homeassistant:bridge` permission. Pair again with `fogar-gw pair --type ha`, or add it with `fogar-gw clients edit <ref> --set 'scopes:=[..., \"homeassistant:bridge\"]'`."
+      "description": "The gateway closed the bridge because this Home Assistant device lacks the `homeassistant:bridge` permission. Pair again with `fogar-gw pair --type ha`, or add it with `fogar-gw clients edit DEVICE --set 'scopes:=[..., \"homeassistant:bridge\"]'`."
     }
   },
   "services": {
@@ -83,7 +82,7 @@
       "message": "{device} is not a Fogar device."
     },
     "announce_missing_scope": {
-      "message": "This Home Assistant has no permission to announce. Pair again with `fogar-gw pair --type ha`, or run `fogar-gw clients edit <ref> --set 'scopes:=[..., \"home:announce\"]'`."
+      "message": "This Home Assistant has no permission to announce. Pair again with `fogar-gw pair --type ha`, or run `fogar-gw clients edit DEVICE --set 'scopes:=[..., \"home:announce\"]'`."
     },
     "announce_device_offline": {
       "message": "{device} is not connected to the gateway right now."
