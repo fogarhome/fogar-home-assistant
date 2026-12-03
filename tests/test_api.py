@@ -2,7 +2,7 @@
 
 import pytest
 
-from custom_components.fogar.api import clean_code, normalize_url, ws_url
+from custom_components.fogar.api import clean_code, normalize_url, url_candidates, ws_url
 
 
 @pytest.mark.parametrize(
@@ -34,3 +34,10 @@ def test_clean_code() -> None:
     assert clean_code("482 913") == "482913"
     assert clean_code("48291") is None
     assert clean_code("48291a") is None
+
+
+def test_url_candidates() -> None:
+    assert url_candidates("green-house") == ["https://green-house:8004", "http://green-house:8004"]
+    assert url_candidates("h.ts.net:8024") == ["https://h.ts.net:8024", "http://h.ts.net:8024"]
+    assert url_candidates("http://h:8004") == ["http://h:8004"]
+    assert url_candidates("https://fogar.example.com") == ["https://fogar.example.com"]

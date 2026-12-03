@@ -16,7 +16,7 @@ Integración de Home Assistant que une tu casa con un [gateway de Fogar](https:/
 1. HACS → menú → *Repositorios personalizados* → `https://github.com/fogarhome/fogar-home-assistant`, categoría *Integración*.
 2. Instala **Fogar** y reinicia Home Assistant.
 3. Si el gateway está en tu red, aparece en *Ajustes → Dispositivos y servicios → Descubiertos*: pulsa *Configurar* y salta al paso 5.
-4. Si no, *Añadir integración → Fogar* y escribe la dirección del gateway (`host`, `host:puerto` o `https://…`).
+4. Si no, *Añadir integración → Fogar* y escribe la dirección del gateway (`host`, `host:puerto` o `https://…`). Sin esquema prueba primero `https://` y luego `http://`. Si el gateway está en tu tailnet con `fogar-gw access setup`, Home Assistant tiene que estar en la tailnet (complemento de Tailscale en HA OS, o Tailscale en el equipo de HA Container) y la dirección es `<equipo>.<tailnet>.ts.net`; por la tailnet no hay descubrimiento.
 5. En el gateway, abre un código (`fogar-gw pair` o el panel web) y escríbelo.
 
 ## Fases

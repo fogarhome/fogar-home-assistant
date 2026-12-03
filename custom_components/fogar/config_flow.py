@@ -22,7 +22,7 @@ from .api import (
     async_get_gateway_info,
     async_pair,
     clean_code,
-    normalize_url,
+    url_candidates,
 )
 from .const import (
     CONF_CLIENT_ID,
@@ -56,17 +56,22 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                url = normalize_url(user_input[CONF_URL])
-                info = await async_get_gateway_info(
-                    async_get_clientsession(self.hass), url
-                )
+                candidates = url_candidates(user_input[CONF_URL])
             except ValueError:
                 errors[CONF_URL] = "invalid_url"
-            except CannotConnect:
-                errors["base"] = "cannot_connect"
-            except NotAFogarGateway:
-                errors["base"] = "not_fogar"
             else:
+                session = async_get_clientsession(self.hass)
+                for url in candidates:
+                    try:
+                        info = await async_get_gateway_info(session, url)
+                    except CannotConnect:
+                        errors["base"] = "cannot_connect"
+                    except NotAFogarGateway:
+                        errors["base"] = "not_fogar"
+                    else:
+                        errors = {}
+                        break
+            if not errors:
                 if info.gateway_id:
                     # Mismo `unique_id` que por descubrimiento: no se vuelve a ofrecer.
                     await self.async_set_unique_id(info.gateway_id)
