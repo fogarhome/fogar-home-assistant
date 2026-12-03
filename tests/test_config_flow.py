@@ -8,12 +8,23 @@ from homeassistant.data_entry_flow import FlowResultType
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.fogar.api import GatewayInfo, GatewayTooOld, InvalidCode, Pairing
+from custom_components.fogar.api import CannotConnect, GatewayInfo, GatewayTooOld, InvalidCode, Pairing
 from custom_components.fogar.const import CONF_SCOPES, CONF_TOKEN, CONF_URL, DOMAIN
 
 INFO = "custom_components.fogar.config_flow.async_get_gateway_info"
 PAIR = "custom_components.fogar.config_flow.async_pair"
 SETUP = "custom_components.fogar.async_setup_entry"
+
+
+def lan_only(info: GatewayInfo):
+    """Un gateway de la LAN: solo responde por `http://` (el `https://` no conecta)."""
+
+    async def fake(session, url: str) -> GatewayInfo:
+        if url.startswith("https://"):
+            raise CannotConnect
+        return info
+
+    return fake
 
 
 async def test_full_flow(hass: HomeAssistant) -> None:
@@ -22,7 +33,7 @@ async def test_full_flow(hass: HomeAssistant) -> None:
     )
     assert result["step_id"] == "user"
 
-    with patch(INFO, return_value=GatewayInfo(version="5.0.0")):
+    with patch(INFO, side_effect=lan_only(GatewayInfo(version="5.0.0"))):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {CONF_URL: "green-house"}
         )
@@ -115,3 +126,40 @@ async def test_reauth_keeps_ha_user_id(hass: HomeAssistant) -> None:
     assert result["reason"] == "reauth_successful"
     assert entry.data[CONF_TOKEN] == "nuevo"
     assert entry.data["ha_user_id"] == "u1"
+
+
+async def test_tailnet_gateway_is_reached_by_https(hass: HomeAssistant) -> None:
+    """En la tailnet con `fogar-gw access setup`, sin esquema se llega por `https://`."""
+    seen: list[str] = []
+
+    async def fake(session, url: str) -> GatewayInfo:
+        seen.append(url)
+        return GatewayInfo(version="5.2.0")
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, side_effect=fake):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "green-house.tail1234.ts.net"}
+        )
+    assert result["step_id"] == "pair"
+    assert seen == ["https://green-house.tail1234.ts.net:8004"]
+
+
+async def test_explicit_scheme_is_the_only_try(hass: HomeAssistant) -> None:
+    seen: list[str] = []
+
+    async def fake(session, url: str) -> GatewayInfo:
+        seen.append(url)
+        raise CannotConnect
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, side_effect=fake):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "http://192.168.1.19:8004"}
+        )
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert seen == ["http://192.168.1.19:8004"]

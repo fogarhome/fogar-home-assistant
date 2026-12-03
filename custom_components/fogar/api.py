@@ -73,6 +73,19 @@ def normalize_url(address: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), "", ""))
 
 
+def url_candidates(address: str) -> list[str]:
+    """Las URLs que probar para lo que escribió el usuario, en orden.
+
+    Con esquema, solo esa. Sin esquema, `https://` primero y luego `http://` (§0 del protocolo):
+    en la tailnet, un gateway con `fogar-gw access setup` sirve HTTPS en el 8004 y su `http://`
+    responde 400; en la LAN, el `https://` falla en el acto y queda el `http://`.
+    """
+    url = normalize_url(address)
+    if "://" in address:
+        return [url]
+    return [f"https://{url.split('://', 1)[1]}", url]
+
+
 def ws_url(base_url: str, path: str) -> str:
     """URL WebSocket (`ws`/`wss`) equivalente a la base HTTP."""
     scheme = "wss" if base_url.startswith("https://") else "ws"
