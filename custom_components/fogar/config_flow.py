@@ -160,7 +160,7 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
             # La dirección anunciada llega a otro gateway: no se fía.
             return self.async_abort(reason="not_fogar")
         self._url = url
-        # «Fogar Gateway (green-house)» → lo que se enseña en «Descubiertos».
+        # «Fogar Gateway (mi-servidor)» → lo que se enseña en «Descubiertos».
         name = discovery_info.name.split("._fogar-gateway", 1)[0] or "Fogar"
         self._gateway_name = name
         self.context["title_placeholders"] = {"name": name}
