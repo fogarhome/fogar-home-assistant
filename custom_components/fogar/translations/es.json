@@ -55,7 +55,7 @@
   "issues": {
     "missing_bridge_scope": {
       "title": "A Fogar le falta el permiso del puente",
-      "description": "El gateway cerró el puente porque este Home Assistant no tiene el permiso `homeassistant:bridge`. Vuelve a emparejar con `fogar-gw pair --type ha`, o añádelo con `fogar-gw clients edit <ref> --set 'scopes:=[..., \"homeassistant:bridge\"]'`."
+      "description": "El gateway cerró el puente porque este Home Assistant no tiene el permiso `homeassistant:bridge`. Vuelve a emparejar con `fogar-gw pair --type ha`, o añádelo con `fogar-gw clients edit APARATO --set 'scopes:=[..., \"homeassistant:bridge\"]'`."
     }
   },
   "services": {
@@ -82,7 +82,7 @@
       "message": "{device} no es un aparato de Fogar."
     },
     "announce_missing_scope": {
-      "message": "Este Home Assistant no tiene permiso para anunciar. Vuelve a emparejar con `fogar-gw pair --type ha`, o ejecuta `fogar-gw clients edit <ref> --set 'scopes:=[..., \"home:announce\"]'`."
+      "message": "Este Home Assistant no tiene permiso para anunciar. Vuelve a emparejar con `fogar-gw pair --type ha`, o ejecuta `fogar-gw clients edit APARATO --set 'scopes:=[..., \"home:announce\"]'`."
     },
     "announce_device_offline": {
       "message": "{device} no está conectado al gateway ahora mismo."
