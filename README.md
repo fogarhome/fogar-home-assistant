@@ -3,7 +3,7 @@
 Integración de Home Assistant que une tu casa con un [gateway de Fogar](https://github.com/fogarhome/fogar-gateway), esté el gateway en casa o en un servidor.
 
 > En desarrollo (I1 a I4 hechas, I5 a medias): alta (también por descubrimiento), puente, túnel de la API de Home Assistant, interruptor para cortarlo, aparatos de Fogar con su sensor de conexión, eventos, agente de Assist y la acción `fogar.announce`. El control de la casa lo decide el gateway.
-> Necesita fogar-gateway 5.2.0 o posterior. Contra un gateway 5.1.x, el alta avisa de que el código no da permiso para el puente.
+> Necesita Home Assistant 2026.11.0 o posterior y fogar-gateway 5.2.0 o posterior. Contra un gateway 5.1.x, el alta avisa de que el código no da permiso para el puente.
 
 ## Cómo funciona
 
@@ -14,7 +14,7 @@ Integración de Home Assistant que une tu casa con un [gateway de Fogar](https:/
 ## Instalación (HACS, repositorio personalizado)
 
 1. HACS → menú → *Repositorios personalizados* → `https://github.com/fogarhome/fogar-home-assistant`, categoría *Integración*.
-2. Instala **Fogar** y reinicia Home Assistant.
+2. Instala **Fogar** y reinicia Home Assistant. HACS instala el `fogar.zip` de la release. Para comprobarlo a mano: `gh release download v<versión> -R fogarhome/fogar-home-assistant`, `sha256sum -c SHA256SUMS` y `gh attestation verify fogar.zip -R fogarhome/fogar-home-assistant`.
 3. Si el gateway está en tu red, aparece en *Ajustes → Dispositivos y servicios → Descubiertos*: pulsa *Configurar* y salta al paso 5.
 4. Si no, *Añadir integración → Fogar* y escribe la dirección del gateway (`host`, `host:puerto` o `https://…`). Sin esquema prueba primero `https://` y luego `http://`.
 5. En el gateway, abre un código (`fogar-gw pair` o el panel web) y escríbelo.
