@@ -23,7 +23,9 @@ uv pip install -r requirements_test.txt      # pytest-homeassistant-custom-compo
 pytest                                     # pytest.ini: asyncio_mode = auto
 ```
 
-El CI (`.github/workflows/ci.yml`) pasa `hassfest`, la validación de HACS y `pytest` con Python 3.13. Pásalos antes de abrir una PR.
+El CI (`.github/workflows/ci.yml`) pasa `hassfest`, la validación de HACS y `pytest` con Python 3.13; el job `test` los agrupa y es el check obligatorio de `main`. Pásalos antes de abrir una PR.
+
+Las releases las saca `.github/workflows/release.yml` (release común de `fogarhome/.github`) al mergear en `main`, según los commits convencionales (`feat:`, `fix:`): versión en `manifest.json`, `CHANGELOG.md`, tag y `fogar.zip` con `SHA256SUMS` y attestation. No se cambia la versión a mano.
 
 ## Entorno de desarrollo (servidor de Sito)
 
@@ -56,7 +58,7 @@ tmux kill-session -t fogar-ha-prueba
 tmux new-session -d -s fogar-ha-prueba "cd ~/fogar-home-assistant && .venv/bin/hass -c ~/.fogar-ha-prueba 2>&1 | tee ~/.fogar-ha-prueba/hass.log"
 ```
 
-El venv se crea con `uv venv --python 3.13 .venv` (con el Python 3.12 del sistema, pip instala un HA viejo y falla un test). El CI de GitHub no corre mientras Actions siga sin facturación: pasa `pytest` y `ruff check .` en local.
+El venv se crea con `uv venv --python 3.13 .venv` (con el Python 3.12 del sistema, pip instala un HA viejo y falla un test). `ruff check .` no está en el CI: pásalo en local.
 
 ## Reglas que no se rompen
 

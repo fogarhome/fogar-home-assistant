@@ -1,0 +1,21 @@
+version: 2
+updates:
+  # Una PR por ecosistema y semana, no una por dependencia.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3 # no se proponen versiones publicadas hace menos de 3 días
+    groups:
+      pip:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]
