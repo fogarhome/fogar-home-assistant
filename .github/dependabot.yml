@@ -10,6 +10,11 @@ updates:
     groups:
       pip:
         patterns: ["*"]
+    # Fijadas a las versiones que trae el Home Assistant de pytest-homeassistant-custom-component:
+    # subirlas por libre rompe los tests (#29).
+    ignore:
+      - dependency-name: hassil
+      - dependency-name: home-assistant-intents
   - package-ecosystem: github-actions
     directory: /
     schedule:
