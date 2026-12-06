@@ -11,6 +11,8 @@ permissions: {}
 jobs:
   release:
     uses: fogarhome/.github/.github/workflows/release.yml@main
+    # Los secretos del environment release (clave del bot) solo llegan a un workflow de otro repo así.
+    secrets: inherit
     permissions:
       contents: write
       id-token: write
