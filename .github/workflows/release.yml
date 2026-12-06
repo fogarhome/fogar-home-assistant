@@ -1,0 +1,29 @@
+# Release común de fogarhome (fogarhome/.github): versión, CHANGELOG, tag y GitHub Release con
+# fogar.zip (la integración), SHA256SUMS y attestation de procedencia.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release:
+    uses: fogarhome/.github/.github/workflows/release.yml@main
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      # La versión vive en el manifiesto de la integración.
+      version-cmd: >-
+        jq --arg v "$VERSION" '.version = $v' custom_components/fogar/manifest.json > manifest.json.tmp &&
+        mv manifest.json.tmp custom_components/fogar/manifest.json
+      # Contenido de custom_components/fogar/ en la raíz del zip (el formato de zip_release de HACS).
+      # Checkout limpio: no hay __pycache__ que excluir.
+      build: >-
+        mkdir -p dist &&
+        cd custom_components/fogar &&
+        python3 -m zipfile -c ../../dist/fogar.zip *
+      commit-assets: CHANGELOG.md custom_components/fogar/manifest.json
