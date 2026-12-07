@@ -20,7 +20,7 @@ A Home Assistant integration that connects your home to a [Fogar gateway](https:
 ## Requirements
 
 - Home Assistant **2026.11.0** or later (any installation type: OS or Container).
-- fogar-gateway **5.2.0** or later. With a 5.1.x gateway, setup warns that the pairing code does not grant the bridge permission.
+- fogar-gateway **5.2.0** or later, already installed and running: see [its README](https://github.com/fogarhome/fogar-gateway#instalación). The gateway needs an [OpenClaw](https://docs.openclaw.ai/install) instance; its installer checks for one and stops without it. With a 5.1.x gateway, setup warns that the pairing code does not grant the bridge permission.
 - Home Assistant must be able to reach the gateway (same LAN, or over Tailscale). The gateway does **not** need to reach Home Assistant, and you do not need to open any port at home.
 
 ## Installation (HACS, custom repository)
@@ -29,6 +29,12 @@ A Home Assistant integration that connects your home to a [Fogar gateway](https:
 
 1. In HACS → menu → *Custom repositories*, add `https://github.com/fogarhome/fogar-home-assistant` with category *Integration*.
 2. Install **Fogar** and restart Home Assistant. HACS installs the `fogar.zip` from the GitHub release.
+
+## Manual installation (without HACS)
+
+1. Download `fogar.zip` from the [latest release](https://github.com/fogarhome/fogar-home-assistant/releases/latest).
+2. Unzip it into `<config>/custom_components/fogar/` (create the folder). The files are at the root of the archive, so `manifest.json` must end up at `<config>/custom_components/fogar/manifest.json`.
+3. Restart Home Assistant.
 
 To verify a release by hand:
 
@@ -40,11 +46,11 @@ gh attestation verify fogar.zip -R fogarhome/fogar-home-assistant --signer-repo 
 
 ## Pairing
 
-1. If the gateway is on your network, it shows up under *Settings → Devices & services → Discovered*: select *Configure* and go to step 3.
+1. If the gateway is on your network, it shows up under *Settings → Devices & services → Discovered*: select *Configure* and go to step 3. A gateway running in Docker only announces itself with `MDNS_ANNOUNCE=on` and host networking; otherwise use step 2.
 2. Otherwise, go to *Add integration → Fogar* and type the gateway address: `host`, `host:port` or `https://…`. Without a scheme, the integration tries `https://` first and then `http://`, on port 8004 by default.
 3. On the gateway, open a pairing code with `fogar-gw pair --type ha` (or from the web panel) and type it in Home Assistant.
 
-`fogar-gw pair --type ha` proposes the permissions the integration needs: `conversations:read`, `conversations:write`, `home:read` and `homeassistant:bridge`. The integration also asks for `home:announce`, which is optional: without it, everything works except `fogar.announce`. It never asks for `home:control`: it only carries traffic, and control is decided by the gateway.
+`fogar-gw pair --type ha` proposes the permissions the integration needs: `conversations:read`, `conversations:write`, `home:read`, `homeassistant:bridge` and `home:announce`. `home:announce` is optional: without it, everything works except `fogar.announce`. It never asks for `home:control`: it only carries traffic, and control is decided by the gateway.
 
 If the gateway later rejects the credential, Home Assistant asks you to pair again (reauthentication) with the same address.
 
@@ -79,7 +85,7 @@ data:
   message: The washing machine has finished
 ```
 
-It needs the `home:announce` permission (proposed by `fogar-gw pair --type ha`). Only household devices can announce (not personal ones), and the device has to be connected, able to play audio and have notifications turned on. Messages are limited to 1000 characters.
+It needs the `home:announce` permission (proposed by `fogar-gw pair --type ha`). Only household devices can announce (not personal ones), and the device has to be connected, able to play audio and have notifications turned on. The gateway must have a text-to-speech (TTS) provider configured (`fogar-gw onboard`); without one, the action fails with "The gateway's voice (TTS) is off or unavailable". Messages are limited to 1000 characters.
 
 ### Events
 
@@ -93,7 +99,7 @@ The integration fires these events on the Home Assistant bus, with identifiers o
 
 ### Assist
 
-Select **Fogar** as the conversation agent of an Assist pipeline. Each sentence goes to the gateway, in the daily conversation of the Home Assistant device; the gateway keeps the history.
+Select **Fogar** as the conversation agent of an Assist pipeline. Each sentence goes to the gateway, in the daily conversation of the Home Assistant device; the gateway keeps the history. The answer comes from the gateway's OpenClaw agent, so OpenClaw needs a model configured.
 
 ## Security
 
@@ -118,7 +124,7 @@ Select **Fogar** as the conversation agent of an Assist pipeline. Each sentence 
 | I2 | "Fogar" system user and tunnel of the Home Assistant WebSocket API | Done (#3, #4) | Done |
 | I3 | Control from the gateway and a switch to cut the tunnel | Done (#5): *Fogar access to the home* switch | Done (the action catalogue, policy and logging live in the gateway) |
 | I4 | Fogar devices as HA devices (with a *Connected* sensor), `fogar_*` events, Assist conversation agent and the `fogar.announce` action | Done (#6, #7, #8) | Done (5.2: `say`, `connected`, `device_*`) |
-| I5 | Automatic discovery (zeroconf) and HACS publication | Zeroconf done; branding, releases, quality scale and user docs pending (#9) | Done (5.2: mDNS announcement) |
+| I5 | Automatic discovery (zeroconf) and HACS publication | Zeroconf, branding and releases done; quality scale and user docs pending (#9) | Done (5.2: mDNS announcement) |
 
 The bridge protocol is described in [`docs/bridge-protocol.md`](docs/bridge-protocol.md).
 
