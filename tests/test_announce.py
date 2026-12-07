@@ -1,4 +1,4 @@
-"""Acción `fogar.announce` (issue #8): `POST /home/devices/{id}/say` del gateway (§18)."""
+"""`fogar.announce` action (issue #8): the gateway's `POST /home/devices/{id}/say` (§18)."""
 
 import asyncio
 from types import SimpleNamespace
@@ -34,7 +34,7 @@ async def gateway(aiohttp_server, socket_enabled):
         ],
         says=[],
         reply=(202, {"ok": True}),
-        replies={},  # por aparato, pisa a `reply`
+        replies={},  # per device, overrides `reply`
         device_gets=0,
     )
 
@@ -124,7 +124,7 @@ async def test_announce_errors_are_explained(hass, gateway, setup, status, body,
     with pytest.raises(ServiceValidationError) as err:
         await _announce(hass, _ha_id(hass, "c-cocina"))
     assert err.value.translation_key == key
-    assert "{" not in str(err.value)  # la traducción existe y se rellenó
+    assert "{" not in str(err.value)  # the translation exists and was filled in
 
 
 async def test_announce_unknown_error_is_a_ha_error(hass, gateway, setup) -> None:
@@ -140,7 +140,7 @@ async def test_announce_tries_all_devices_and_reports_the_failure(hass, gateway,
     with pytest.raises(ServiceValidationError) as err:
         await _announce(hass, [_ha_id(hass, "c-cocina"), _ha_id(hass, "c-salon")])
     assert err.value.translation_key == "announce_device_offline"
-    assert [d for d, _ in gateway.says] == ["c-cocina", "c-salon"]  # el salón sí habló
+    assert [d for d, _ in gateway.says] == ["c-cocina", "c-salon"]  # the living room did speak
 
 
 async def test_announce_rejects_the_gateway_device(hass, gateway, setup) -> None:

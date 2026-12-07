@@ -1,18 +1,19 @@
-"""Túnel de la API WebSocket de Home Assistant por `/ws/ha` (I2, issue #4).
+"""Home Assistant WebSocket API tunnel over `/ws/ha` (I2, issue #4).
 
-Tras el `ready` del puente, abre una conexión con la API WebSocket de este HA dedicada al
-túnel, se autentica con el usuario «Fogar» y reenvía los mensajes en los dos sentidos sin
-tocarlos (§17 de client-protocol.md del gateway). Por esa conexión no va nada propio, y
-`auth_required`, `auth` y `auth_ok` nunca llegan al gateway.
+After the bridge's `ready`, opens a connection to this HA's WebSocket API dedicated to the
+tunnel, authenticates as the "Fogar" user and forwards messages in both directions untouched
+(§17 of the gateway's client-protocol.md). Nothing of our own goes over that connection, and
+`auth_required`, `auth` and `auth_ok` never reach the gateway.
 
-Del gateway a HA solo pasan los tipos de orden que el gateway usa (`ALLOWED_*`): «Fogar» es
-administrador en HA, así que un gateway comprometido o un token `ha` robado no deben poder
-mandar nada más. Lo demás se contesta como un comando fallido (`not_allowed`) sin llegar a HA.
+From the gateway to HA only the command types the gateway uses get through (`ALLOWED_*`):
+"Fogar" is an administrator in HA, so a compromised gateway or a stolen `ha` token must not be
+able to send anything else. Anything else is answered as a failed command (`not_allowed`)
+without reaching HA.
 
-Todo lo que el túnel manda al gateway sale con `_send_lock` cogido (la tarea `_run`, o la
-respuesta `not_allowed`): los `ha_ws_part` de un mensaje nunca se intercalan con otro.
+Everything the tunnel sends to the gateway goes out holding `_send_lock` (the `_run` task, or
+the `not_allowed` reply): the `ha_ws_part` pieces of one message never interleave with another.
 
-Del contenido solo va al log, en DEBUG, el tipo, el `id` y la longitud. El token, nunca.
+Of the content, only the type, the `id` and the length go to the log, at DEBUG. Never the token.
 """
 
 from __future__ import annotations
@@ -36,16 +37,16 @@ TUNNEL_OPEN = "open"
 TUNNEL_CLOSED = "closed"
 TUNNEL_AUTH_INVALID = "auth_invalid"
 
-# Tope de un frame en el gateway (bytes UTF-8 del mensaje serializado): más grande, a trozos.
+# Gateway frame limit (UTF-8 bytes of the serialised message): anything larger is split.
 MAX_FRAME_BYTES = 1024 * 1024
-# Caracteres por trozo: aun a 4 bytes por carácter, cada frame queda bajo el tope.
+# Characters per part: even at 4 bytes per character, each frame stays under the limit.
 PART_CHARS = 200_000
 AUTH_TIMEOUT_S = 10
 
-# Lista blanca de órdenes gateway → HA. Sale del gateway (feature/home-assistant,
+# Allowlist of gateway → HA commands. Taken from the gateway (feature/home-assistant,
 # services/ha/): client.py (`subscribe_events`, `unsubscribe_events`), home.py (`_REGISTRIES`,
-# `_EXPOSE`, `get_states`, `call_service`) y actions.py (`CATALOG`). Ampliar el gateway obliga
-# a ampliar esto: lo que falte se ve como un WARNING `orden no permitida`.
+# `_EXPOSE`, `get_states`, `call_service`) and actions.py (`CATALOG`). Extending the gateway
+# means extending this: anything missing shows up as a `command not allowed` WARNING.
 ALLOWED_TYPES = frozenset(
     {
         "unsubscribe_events",
@@ -58,7 +59,7 @@ ALLOWED_TYPES = frozenset(
         "homeassistant/expose_entity/list",
     }
 )
-# `subscribe_events` solo con estos `event_type` (sin él, HA mandaría todos los eventos).
+# `subscribe_events` only with these `event_type`s (without one, HA would send every event).
 ALLOWED_EVENTS = frozenset(
     {
         "state_changed",
@@ -70,7 +71,7 @@ ALLOWED_EVENTS = frozenset(
     }
 )
 _ONOFF = ("turn_on", "turn_off", "toggle")
-# `call_service`: dominio → servicios del CATALOG de actions.py del gateway.
+# `call_service`: domain → services from the CATALOG in the gateway's actions.py.
 ALLOWED_SERVICES: dict[str, frozenset[str]] = {
     domain: frozenset(services)
     for domain, services in {
@@ -113,7 +114,7 @@ def _type(message: Any) -> Any:
 
 
 def _str(value: Any) -> str:
-    """`value` si es texto; si no, "" (no está en ninguna lista y no falla al buscarlo)."""
+    """`value` if it is a string; otherwise "" (it is in no list and the lookup does not fail)."""
     return value if isinstance(value, str) else ""
 
 
@@ -128,7 +129,7 @@ def _allowed(payload: dict[str, Any]) -> bool:
 
 
 class HaTunnel:
-    """Conexión interna con la API de HA, reenviada por el puente."""
+    """Internal connection to the HA API, forwarded over the bridge."""
 
     def __init__(
         self,
@@ -143,9 +144,9 @@ class HaTunnel:
         self._task: asyncio.Task[None] | None = None
         self._ha_ws: aiohttp.ClientWebSocketResponse | None = None
         self.state = TUNNEL_CLOSED
-        # Un mensaje al gateway (a veces en trozos) no se intercala con otro.
+        # A message to the gateway (sometimes in parts) never interleaves with another.
         self._send_lock = asyncio.Lock()
-        # Mensajes reenviados, en los dos sentidos.
+        # Forwarded messages, in both directions.
         self.messages = 0
 
     @callback
@@ -156,18 +157,18 @@ class HaTunnel:
 
     @callback
     def start(self, send: Callable[[str], Awaitable[None]]) -> None:
-        """Abre el túnel; `send` escribe en el puente con el gateway."""
+        """Open the tunnel; `send` writes to the bridge with the gateway."""
         if self._task and not self._task.done():
-            return  # un `ready` repetido no abre un segundo túnel
+            return  # a repeated `ready` does not open a second tunnel
         self._send = send
         self._task = self._hass.async_create_background_task(
             self._run(), "fogar_tunnel"
         )
 
     async def stop(self) -> None:
-        """Cierra la conexión interna sin avisar al gateway.
+        """Close the internal connection without telling the gateway.
 
-        Lo usa el puente al caer y el interruptor, que después manda `ha_ws_closed` `disabled`.
+        Used by the bridge when it goes down and by the switch, which then sends `ha_ws_closed` `disabled`.
         """
         if self._task:
             self._task.cancel()
@@ -175,41 +176,41 @@ class HaTunnel:
                 await self._task
             except asyncio.CancelledError:
                 pass
-            except Exception as err:  # noqa: BLE001 - un fallo del túnel no tumba el puente
-                _LOGGER.error("El túnel terminó con un error: %s", type(err).__name__)
+            except Exception as err:  # noqa: BLE001 - a tunnel failure does not bring down the bridge
+                _LOGGER.error("The tunnel ended with an error: %s", type(err).__name__)
             self._task = None
         self._set_state(TUNNEL_CLOSED)
 
     async def to_ha(self, payload: dict[str, Any]) -> None:
-        """Una orden del gateway, a HA tal cual (sin tocar el `id`) si está en la lista blanca."""
+        """A command from the gateway, passed to HA as is (`id` untouched) if it is allowlisted."""
         if not _allowed(payload):
             await self._reject(payload)
             return
         ws = self._ha_ws
         text = json.dumps(payload)
         _LOGGER.debug(
-            "Túnel gateway → HA: type=%s id=%s len=%d",
+            "Tunnel gateway → HA: type=%s id=%s len=%d",
             _type(payload),
             payload.get("id"),
             len(text),
         )
         if ws is None or ws.closed:
-            _LOGGER.debug("Túnel cerrado: orden descartada")
+            _LOGGER.debug("Tunnel closed: command dropped")
             return
         try:
             await ws.send_str(text)
         except (aiohttp.ClientError, ConnectionError) as err:
-            _LOGGER.debug("No se pudo mandar la orden a HA: %s", type(err).__name__)
+            _LOGGER.debug("Could not send the command to HA: %s", type(err).__name__)
             return
         self.messages += 1
 
     async def _reject(self, payload: dict[str, Any]) -> None:
-        """Una orden no permitida no llega a HA; el gateway recibe un `result` fallido, como de HA.
+        """A disallowed command never reaches HA; the gateway gets a failed `result`, as if from HA.
 
-        Al log solo va el `type` (acotado), nunca el contenido.
+        Only the (truncated) `type` goes to the log, never the content.
         """
         _LOGGER.warning(
-            "Túnel: orden no permitida del gateway (type=%.64r)", _type(payload)
+            "Tunnel: command not allowed from the gateway (type=%.64r)", _type(payload)
         )
         msg_id = payload.get("id")
         if self._send is None or not isinstance(msg_id, int) or isinstance(msg_id, bool):
@@ -220,14 +221,14 @@ class HaTunnel:
             "success": False,
             "error": {
                 "code": "not_allowed",
-                "message": "Orden no permitida por la integración Fogar",
+                "message": "Command not allowed by the Fogar integration",
             },
         }
         try:
             async with self._send_lock:
                 await self._send_json({"type": "ha_ws", "payload": reply})
         except (aiohttp.ClientError, ConnectionError) as err:
-            _LOGGER.debug("No se pudo contestar al gateway: %s", type(err).__name__)
+            _LOGGER.debug("Could not reply to the gateway: %s", type(err).__name__)
 
     async def _send_json(self, message: dict[str, Any]) -> None:
         assert self._send is not None
@@ -240,14 +241,14 @@ class HaTunnel:
                 reason = await self._session()
                 await self._send_json({"type": "ha_ws_closed", "reason": reason})
             except (aiohttp.ClientError, ConnectionError) as err:
-                # Se cayó el puente: `FogarBridge` para el túnel y lo reabre al volver.
-                _LOGGER.debug("Túnel sin puente: %s", type(err).__name__)
+                # The bridge went down: `FogarBridge` stops the tunnel and reopens it when it is back.
+                _LOGGER.debug("Tunnel without bridge: %s", type(err).__name__)
                 return
             if self.state == TUNNEL_OPEN:
-                backoff = BACKOFF_INITIAL  # hubo un túnel bueno: empezar de nuevo
+                backoff = BACKOFF_INITIAL  # there was a good tunnel: start over
             if reason == TUNNEL_AUTH_INVALID and self.state != TUNNEL_AUTH_INVALID:
                 _LOGGER.warning(
-                    "Home Assistant rechazó al usuario «Fogar» en el túnel; se reintenta"
+                    'Home Assistant rejected the "Fogar" user in the tunnel; retrying'
                 )
             self._set_state(
                 TUNNEL_AUTH_INVALID if reason == TUNNEL_AUTH_INVALID else TUNNEL_CLOSED
@@ -256,18 +257,18 @@ class HaTunnel:
             backoff = min(backoff * 2, BACKOFF_MAX)
 
     async def _session(self) -> str:
-        """Una conexión interna, de principio a fin; devuelve el `reason` de su cierre."""
+        """One internal connection, start to finish; return the `reason` it closed with."""
         api = self._hass.config.api
         if api is None:
-            _LOGGER.debug("La API HTTP de HA no está lista: túnel sin abrir")
+            _LOGGER.debug("HA HTTP API not ready: tunnel not opened")
             return "unavailable"
         try:
             token = await self._token_provider()
-        except Exception as err:  # noqa: BLE001 — frontera con otro módulo: sin token no hay túnel
-            _LOGGER.warning("No hay token para el túnel: %s", type(err).__name__)
+        except Exception as err:  # noqa: BLE001 — boundary with another module: no token, no tunnel
+            _LOGGER.warning("No token for the tunnel: %s", type(err).__name__)
             return "unavailable"
         scheme = "wss" if api.use_ssl else "ws"
-        # Loopback: con SSL el certificado es del nombre público, no de 127.0.0.1.
+        # Loopback: with SSL the certificate is for the public name, not 127.0.0.1.
         session = async_get_clientsession(self._hass, verify_ssl=not api.use_ssl)
         try:
             async with session.ws_connect(
@@ -286,7 +287,7 @@ class HaTunnel:
                 await self._send_json(
                     {"type": "ha_ws_opened", "ha_version": reply.get("ha_version")}
                 )
-                _LOGGER.debug("Túnel abierto")
+                _LOGGER.debug("Tunnel open")
                 self._set_state(TUNNEL_OPEN)
                 async for msg in ws:
                     if msg.type is not aiohttp.WSMsgType.TEXT:
@@ -299,20 +300,20 @@ class HaTunnel:
             ValueError,
             TypeError,
         ) as err:
-            _LOGGER.debug("Túnel: conexión interna caída: %s", type(err).__name__)
+            _LOGGER.debug("Tunnel: internal connection down: %s", type(err).__name__)
         finally:
             self._ha_ws = None
         return "unavailable"
 
     async def _forward(self, data: str) -> None:
-        """Un mensaje de HA al gateway, entero o a trozos por caracteres."""
+        """A message from HA to the gateway, whole or split by characters."""
         payload = json.loads(data)
         if not isinstance(payload, dict):
-            _LOGGER.debug("Túnel: mensaje de HA que no es un objeto, ignorado")
+            _LOGGER.debug("Tunnel: message from HA is not an object, ignored")
             return
         text = json.dumps({"type": "ha_ws", "payload": payload}, ensure_ascii=False)
         _LOGGER.debug(
-            "Túnel HA → gateway: type=%s id=%s len=%d",
+            "Tunnel HA → gateway: type=%s id=%s len=%d",
             _type(payload),
             payload.get("id"),
             len(text),

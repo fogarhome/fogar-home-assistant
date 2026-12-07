@@ -1,4 +1,4 @@
-"""Descubrimiento por zeroconf (issue #9) y `unique_id` = `gateway_id` (gateway 5.2, #472)."""
+"""Zeroconf discovery (issue #9) and `unique_id` = `gateway_id` (gateway 5.2, #472)."""
 
 from ipaddress import ip_address
 from unittest.mock import patch
@@ -146,7 +146,7 @@ async def test_old_entry_gets_its_unique_id(hass: HomeAssistant) -> None:
 
 
 async def test_discovery_never_changes_the_saved_url(hass: HomeAssistant) -> None:
-    """El `gateway_id` es público: un anuncio con otra IP no puede redirigir el token guardado."""
+    """The `gateway_id` is public: an announcement with another IP cannot redirect the stored token."""
     entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
                             data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"})
     entry.add_to_hass(hass)
@@ -158,7 +158,7 @@ async def test_discovery_never_changes_the_saved_url(hass: HomeAssistant) -> Non
 
 
 async def test_manual_flow_updates_the_url_of_a_configured_gateway(hass: HomeAssistant) -> None:
-    """A mano la URL la escribe el usuario: sí se corrige."""
+    """In the manual flow the user types the URL: it is updated."""
     entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
                             data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"})
     entry.add_to_hass(hass)

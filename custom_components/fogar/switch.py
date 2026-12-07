@@ -1,4 +1,4 @@
-"""Interruptor que corta el túnel desde Home Assistant (I3, issue #5)."""
+"""Switch that cuts the tunnel from Home Assistant (I3, issue #5)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ async def async_setup_entry(
 
 
 class FogarTunnelSwitch(SwitchEntity):
-    """Apagado, Fogar no ve ni controla la casa. El puente con el gateway sigue abierto."""
+    """When off, Fogar neither sees nor controls the home. The bridge to the gateway stays open."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "tunnel"
@@ -48,8 +48,8 @@ class FogarTunnelSwitch(SwitchEntity):
         await self._set(False)
 
     async def _set(self, enabled: bool) -> None:
-        # En las opciones de la entrada y no con RestoreEntity: se sabe antes de arrancar
-        # el puente, así el túnel no se abre ni un instante tras reiniciar apagado.
+        # Stored in the entry options rather than with RestoreEntity: it is known before the
+        # bridge starts, so the tunnel never opens, not even briefly, after restarting while off.
         self.hass.config_entries.async_update_entry(
             self._entry, options={**self._entry.options, CONF_TUNNEL_ENABLED: enabled}
         )

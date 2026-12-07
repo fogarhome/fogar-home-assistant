@@ -1,4 +1,4 @@
-"""Integración Fogar: une Home Assistant con un gateway de Fogar."""
+"""Fogar integration: connects Home Assistant to a Fogar gateway."""
 
 from __future__ import annotations
 
@@ -29,13 +29,13 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Registra las acciones (una vez, no por entrada)."""
+    """Register the actions (once, not per entry)."""
     async_setup_services(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bool:
-    """Arranca el puente con el gateway."""
+    """Start the bridge to the gateway."""
     integration = await async_get_integration(hass, DOMAIN)
 
     @callback
@@ -65,10 +65,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> boo
 
 
 async def _async_backfill_unique_id(hass: HomeAssistant, entry: FogarConfigEntry) -> None:
-    """Entradas de antes de la 5.2: toman el `gateway_id` fijo como `unique_id`.
+    """Entries created before 5.2 take the stable `gateway_id` as their `unique_id`.
 
-    Así el descubrimiento reconoce el gateway que ya está dado de alta. Sin prisa: si el
-    gateway no responde o es anterior a la 5.2, se vuelve a intentar en el próximo arranque.
+    This lets discovery recognise a gateway that is already set up. No rush: if the gateway
+    does not answer or is older than 5.2, it is retried on the next start.
     """
     try:
         info = await async_get_gateway_info(async_get_clientsession(hass), entry.data[CONF_URL])
@@ -79,26 +79,26 @@ async def _async_backfill_unique_id(hass: HomeAssistant, entry: FogarConfigEntry
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bool:
-    """Cierra el puente y el flujo de eventos."""
+    """Close the bridge and the event stream."""
     await entry.runtime_data.home.stop()
     await entry.runtime_data.stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> None:
-    """Al quitar la integración se borra el usuario «Fogar» y con él sus tokens."""
+    """Removing the integration deletes the "Fogar" user and, with it, its tokens."""
     await async_remove_user(hass, entry)
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bool:
-    """v1 → v2: `client_key` pasa a llamarse `token` (gateway 5.0)."""
+    """v1 → v2: `client_key` is renamed to `token` (gateway 5.0)."""
     if entry.version > 2:
-        return False  # entrada de una versión más nueva de la integración
+        return False  # entry from a newer version of the integration
     if entry.version == 1:
         data = dict(entry.data)
         if LEGACY_CONF_CLIENT_KEY in data:
             data[CONF_TOKEN] = data.pop(LEGACY_CONF_CLIENT_KEY)
         data.setdefault(CONF_SCOPES, [])
         hass.config_entries.async_update_entry(entry, data=data, version=2)
-        _LOGGER.debug("Entrada de Fogar migrada a la versión 2")
+        _LOGGER.debug("Fogar entry migrated to version 2")
     return True

@@ -1,4 +1,4 @@
-"""Interruptor que corta el túnel desde Home Assistant (issue #5)."""
+"""Switch that cuts the tunnel from Home Assistant (issue #5)."""
 
 from unittest.mock import patch
 
@@ -37,7 +37,7 @@ async def test_on_by_default(hass: HomeAssistant) -> None:
 
 
 async def test_off_survives_restart(hass: HomeAssistant) -> None:
-    """Apagado antes de reiniciar: el puente arranca ya con el túnel cortado."""
+    """Off before a restart: the bridge starts with the tunnel already cut."""
     entry, entity_id = await _setup(hass, {"tunnel_enabled": False})
     assert hass.states.get(entity_id).state == "off"
     assert entry.runtime_data.tunnel_enabled is False

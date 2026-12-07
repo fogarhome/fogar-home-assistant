@@ -1,7 +1,7 @@
-"""Tests del túnel de la API de HA por `/ws/ha`.
+"""Tests for the HA API tunnel over `/ws/ha`.
 
-Un gateway falso hace de cliente de HA a través del túnel y un HA falso hace de API
-WebSocket (`/api/websocket`) en 127.0.0.1.
+A fake gateway acts as an HA client through the tunnel and a fake HA serves the WebSocket
+API (`/api/websocket`) on 127.0.0.1.
 """
 
 import asyncio
@@ -32,7 +32,7 @@ def fast_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 async def ha(hass: HomeAssistant, aiohttp_server, socket_enabled):
-    """HA falso: `auth_required`, `auth`, `auth_ok`/`auth_invalid` y un `result` por orden."""
+    """Fake HA: `auth_required`, `auth`, `auth_ok`/`auth_invalid` and one `result` per command."""
     state = SimpleNamespace(
         received=[], connections=0, closed=0, drop_after_open=False, big=None
     )
@@ -74,7 +74,7 @@ async def ha(hass: HomeAssistant, aiohttp_server, socket_enabled):
 
 @pytest.fixture
 async def gateway(aiohttp_server, socket_enabled):
-    """Gateway falso: tope de 1 MiB por frame (como uvicorn), `ready` y todo lo recibido a `inbox`."""
+    """Fake gateway: 1 MiB per-frame limit (like uvicorn), `ready`, and everything received goes to `inbox`."""
     gw = SimpleNamespace(inbox=asyncio.Queue(), ws=None, connections=0, ready=True)
 
     async def handler(request: web.Request) -> web.WebSocketResponse:
@@ -110,7 +110,7 @@ async def _until(predicate) -> None:
 
 @pytest.fixture
 async def make_bridge(hass: HomeAssistant):
-    """Fábrica de puentes con túnel; los para al acabar aunque el test falle."""
+    """Factory of bridges with a tunnel; stops them at the end even if the test fails."""
     bridges: list[FogarBridge] = []
 
     def make(gw, token: str = HA_TOKEN) -> FogarBridge:
@@ -141,7 +141,7 @@ async def test_opens_after_auth_ok_without_forwarding_auth(
     bridge = make_bridge(gateway)
     assert await _next(gateway) == {"type": "ha_ws_opened", "ha_version": "2026.12.0"}
     assert bridge.tunnel_state == "open"
-    # A HA solo le llegó el `auth`: nada propio (ni ping, ni supported_features).
+    # HA only received `auth`: nothing of our own (no ping, no supported_features).
     assert ha.received == [{"type": "auth", "access_token": HA_TOKEN}]
     await bridge.stop()
 
@@ -187,7 +187,7 @@ DENIED = [
     {"type": "ping"},
     {"type": ["get_states"]},
     {},
-    {"type": "subscribe_events"},  # sin event_type: escucharía todo
+    {"type": "subscribe_events"},  # no event_type: it would listen to everything
     {"type": "subscribe_events", "event_type": "user_added"},
     {"type": "subscribe_events", "event_type": ["state_changed"]},
     {"type": "call_service", "domain": "homeassistant", "service": "restart"},
@@ -231,10 +231,10 @@ async def test_orders_outside_the_whitelist_never_reach_ha(
         assert reply["payload"]["type"] == "result"
         assert reply["payload"]["success"] is False
         assert reply["payload"]["error"]["code"] == "not_allowed"
-    # A HA solo le llegó el `auth`.
+    # HA only received `auth`.
     assert ha.received == [{"type": "auth", "access_token": HA_TOKEN}]
     assert bridge.tunnel_messages == 0
-    assert "orden no permitida" in caplog.text
+    assert "command not allowed" in caplog.text
     assert "s3cr3t" not in caplog.text and "light" not in caplog.text
     await bridge.stop()
 
@@ -242,7 +242,7 @@ async def test_orders_outside_the_whitelist_never_reach_ha(
 async def test_big_message_arrives_split_by_characters(
     hass: HomeAssistant, gateway, ha, make_bridge
 ) -> None:
-    # Acentos y emojis por todas partes: cualquier corte cae entre dos de ellos.
+    # Accents and emojis everywhere: any cut falls between two of them.
     ha.big = "ñ😀á" * 200_000
     bridge = make_bridge(gateway)
     await _next(gateway)  # ha_ws_opened
@@ -295,7 +295,7 @@ async def test_internal_drop_closes_and_retries(
     assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "unavailable"}
     assert await _next(gateway) == {"type": "ha_ws_opened", "ha_version": "2026.12.0"}
     assert ha.connections == 2
-    assert gateway.connections == 1  # el puente no se tocó
+    assert gateway.connections == 1  # the bridge was not touched
     await bridge.stop()
 
 
@@ -304,7 +304,7 @@ async def test_bridge_drop_closes_internal_and_reopens(
 ) -> None:
     bridge = make_bridge(gateway)
     await _next(gateway)  # ha_ws_opened
-    await gateway.ws.close(code=1012)  # el gateway se reinicia
+    await gateway.ws.close(code=1012)  # the gateway restarts
     await _until(lambda: ha.closed == 1)
     assert await _next(gateway) == {"type": "ha_ws_opened", "ha_version": "2026.12.0"}
     assert gateway.connections == 2
@@ -319,7 +319,7 @@ async def test_no_tunnel_after_4201(
 ) -> None:
     bridge = make_bridge(gateway)
     await _next(gateway)  # ha_ws_opened
-    await gateway.ws.close(code=4201)  # reintenta a los 5 min: no hay reconexión a la vista
+    await gateway.ws.close(code=4201)  # retries after 5 min: no reconnection in sight
     await _until(lambda: ha.closed == 1)
     assert ha.connections == 1
     assert bridge.tunnel_state == "closed"
@@ -348,9 +348,9 @@ async def test_disable_closes_with_disabled_and_does_not_retry(
     assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "disabled"}
     await _until(lambda: ha.closed == 1)
     assert bridge.tunnel_state == "disabled"
-    await asyncio.sleep(0.1)  # varias esperas de reintento (0,01 s): no reabre
+    await asyncio.sleep(0.1)  # several retry waits (0.01 s): it does not reopen
     assert ha.connections == 1
-    assert bridge.connected  # el puente con el gateway sigue
+    assert bridge.connected  # the bridge to the gateway stays up
 
 
 async def test_enable_reopens(hass: HomeAssistant, ha, gateway, make_bridge) -> None:
@@ -368,9 +368,9 @@ async def test_enable_reopens(hass: HomeAssistant, ha, gateway, make_bridge) -> 
 async def test_ready_while_disabled_says_disabled_again(
     hass: HomeAssistant, ha, gateway, make_bridge
 ) -> None:
-    """Sin el aviso, el gateway daría la casa por `disconnected` en vez de cortada."""
+    """Without the notice, the gateway would treat the home as `disconnected` instead of cut off."""
     bridge = make_bridge(gateway)
-    bridge.tunnel_enabled = False  # antes de que el puente llegue a conectar
+    bridge.tunnel_enabled = False  # before the bridge gets to connect
     assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "disabled"}
     await gateway.ws.close(code=1012)
     assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "disabled"}

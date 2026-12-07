@@ -1,9 +1,9 @@
-"""Conexión saliente y persistente con el gateway de Fogar.
+"""Persistent outbound connection to the Fogar gateway.
 
-La abre siempre la integración, para que funcione igual con el gateway en casa
-o en una VPS. Conecta, saluda, mantiene viva la conexión y reconecta (I1). Tras el
-`ready` arranca el túnel de la API WebSocket de Home Assistant (I2, `tunnel.py`), le pasa
-los `ha_ws` del gateway y lo para cuando cae el puente.
+The integration always opens it, so it works the same whether the gateway is at home
+or on a VPS. It connects, sends the handshake, keeps the connection alive and reconnects (I1).
+After `ready` it starts the Home Assistant WebSocket API tunnel (I2, `tunnel.py`), hands it
+the gateway's `ha_ws` messages and stops it when the bridge goes down.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ HEARTBEAT_S = 30
 
 
 class FogarBridge:
-    """Mantiene la conexión con el gateway."""
+    """Keeps the connection to the gateway."""
 
     def __init__(
         self,
@@ -74,11 +74,11 @@ class FogarBridge:
         self.last_error: str | None = None
         self.last_close_code: int | None = None
         self.gateway_info: dict[str, Any] = {}
-        # Interruptor de HA (issue #5): apagado, no hay túnel aunque el puente siga.
+        # HA switch (issue #5): when off, there is no tunnel even though the bridge stays up.
         self.tunnel_enabled = True
-        # Aparatos y eventos de Fogar (I4, `home.py`): los pone `async_setup_entry`.
+        # Fogar devices and events (I4, `home.py`): set by `async_setup_entry`.
         self.home: FogarHome | None = None
-        # Sin proveedor del token de HA no hay túnel.
+        # Without an HA token provider there is no tunnel.
         self._tunnel = (
             HaTunnel(hass, token_provider, lambda: async_dispatcher_send(hass, self.signal))
             if token_provider
@@ -87,18 +87,18 @@ class FogarBridge:
 
     @property
     def tunnel_state(self) -> str:
-        """`open`, `closed`, `auth_invalid` (HA rechazó a «Fogar») o `disabled` (interruptor)."""
+        """`open`, `closed`, `auth_invalid` (HA rejected "Fogar") or `disabled` (switch)."""
         if not self._tunnel:
             return TUNNEL_CLOSED
         return self._tunnel.state if self.tunnel_enabled else "disabled"
 
     async def async_set_tunnel_enabled(self, enabled: bool) -> None:
-        """El interruptor: corta el túnel entero o lo vuelve a abrir. El puente sigue."""
+        """The switch: cuts the whole tunnel or reopens it. The bridge stays up."""
         self.tunnel_enabled = enabled
         ws = self._ws
         if self._tunnel:
             if not enabled:
-                # Primero parar: así el aviso no se cuela entre los trozos de un mensaje.
+                # Stop first, so the notice cannot slip in between a message's parts.
                 await self._tunnel.stop()
             if self.connected and ws is not None and not ws.closed:
                 if enabled:
@@ -111,12 +111,12 @@ class FogarBridge:
         try:
             await ws.send_str(json.dumps({"type": "ha_ws_closed", "reason": "disabled"}))
         except (aiohttp.ClientError, ConnectionError) as err:
-            # Se cayó el puente: se vuelve a avisar tras el siguiente `ready`.
-            _LOGGER.debug("No se pudo avisar del corte: %s", type(err).__name__)
+            # The bridge went down: the notice is sent again after the next `ready`.
+            _LOGGER.debug("Could not report the cut: %s", type(err).__name__)
 
     @property
     def tunnel_messages(self) -> int:
-        """Mensajes reenviados por el túnel, en los dos sentidos."""
+        """Messages forwarded through the tunnel, in both directions."""
         return self._tunnel.messages if self._tunnel else 0
 
     @property
@@ -173,32 +173,32 @@ class FogarBridge:
                 raise
             except (aiohttp.ClientError, TimeoutError, OSError) as err:
                 self.last_error = str(err) or type(err).__name__
-                _LOGGER.debug("No se pudo conectar con el gateway: %s", self.last_error)
+                _LOGGER.debug("Could not connect to the gateway: %s", self.last_error)
             finally:
                 self._ws = None
                 if self._tunnel:
                     await self._tunnel.stop()
                 if self.connected:
-                    backoff = BACKOFF_INITIAL  # hubo una sesión buena: empezar de nuevo
+                    backoff = BACKOFF_INITIAL  # there was a good session: start over
                 self._set_connected(False)
 
             self.last_close_code = close_code
             if close_code in (CLOSE_INVALID_CREDENTIAL, CLOSE_CREDENTIAL_REVOKED):
-                _LOGGER.warning("El gateway retiró la clave de Home Assistant (%s)", close_code)
+                _LOGGER.warning("The gateway revoked the Home Assistant credential (%s)", close_code)
                 self._on_auth_failed()
                 return
             if close_code == CLOSE_PROTOCOL_UNSUPPORTED:
                 _LOGGER.error(
-                    "El gateway no acepta el protocolo %s de esta integración (4003): "
-                    "actualiza la integración o el gateway",
+                    "The gateway does not accept this integration's protocol %s (4003): "
+                    "update the integration or the gateway",
                     PROTOCOL_VERSION,
                 )
                 return
             if close_code == CLOSE_MISSING_SCOPE:
                 _LOGGER.error(
-                    "Al aparato de Home Assistant le falta el permiso homeassistant:bridge "
-                    "en el gateway (4011): vuelve a emparejar con `fogar-gw pair --type ha` "
-                    "o añádelo con `fogar-gw clients edit <ref> --set "
+                    "The Home Assistant device lacks the homeassistant:bridge permission "
+                    "on the gateway (4011): pair again with `fogar-gw pair --type ha` "
+                    "or add it with `fogar-gw clients edit <ref> --set "
                     "'scopes:=[..., \"homeassistant:bridge\"]'`"
                 )
                 ir.async_create_issue(
@@ -211,13 +211,13 @@ class FogarBridge:
                 )
                 return
             if close_code == CLOSE_REPLACED:
-                # Dos casos: nos sustituyó otra conexión del mismo aparato, o ya hay un
-                # puente vivo de otro aparato `ha` y el gateway nos rechaza. Nunca echa al
-                # vivo, así que reintentar despacio no provoca ping-pong y entramos solos
-                # cuando el otro desaparezca.
+                # Two cases: another connection from the same device replaced us, or a live
+                # bridge from another `ha` device already exists and the gateway rejects us.
+                # It never kicks out the live one, so retrying slowly causes no ping-pong and
+                # we get in on our own once the other one is gone.
                 _LOGGER.error(
-                    "Otro Home Assistant está conectado a este gateway (4201); "
-                    "se reintenta cada %s s",
+                    "Another Home Assistant is connected to this gateway (4201); "
+                    "retrying every %s s",
                     REPLACED_RETRY_S,
                 )
                 ir.async_create_issue(
@@ -231,7 +231,7 @@ class FogarBridge:
                 await asyncio.sleep(REPLACED_RETRY_S)
                 continue
             if close_code is not None and CLOSE_NO_RETRY_MIN <= close_code <= CLOSE_NO_RETRY_MAX:
-                _LOGGER.error("El gateway cerró el puente con %s; no se reconecta solo", close_code)
+                _LOGGER.error("The gateway closed the bridge with %s; not reconnecting automatically", close_code)
                 return
 
             await asyncio.sleep(backoff)
@@ -251,7 +251,7 @@ class FogarBridge:
                 try:
                     data = json.loads(msg.data)
                 except ValueError:
-                    _LOGGER.debug("Mensaje no JSON del gateway, ignorado")
+                    _LOGGER.debug("Non-JSON message from the gateway, ignored")
                     continue
                 await self._handle(ws, data)
             elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING):
@@ -276,10 +276,10 @@ class FogarBridge:
             if self._tunnel and self.tunnel_enabled:
                 self._tunnel.start(ws.send_str)
             elif self._tunnel:
-                # Sin este aviso el gateway daría la casa por desconectada, no por cortada.
+                # Without this notice the gateway would treat the home as disconnected, not cut off.
                 await self._send_disabled(ws)
         elif kind == "ha_ws" and self._tunnel and isinstance(data.get("payload"), dict):
             await self._tunnel.to_ha(data["payload"])
         else:
-            # I4: aquí entra el canal Fogar → HA.
-            _LOGGER.debug("Mensaje del gateway sin manejar: %s", kind)
+            # I4: the Fogar → HA channel comes in here.
+            _LOGGER.debug("Unhandled message from the gateway: %s", kind)

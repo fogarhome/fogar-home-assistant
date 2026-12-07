@@ -1,4 +1,4 @@
-"""Tests del puente contra un gateway falso que cierra con un código dado."""
+"""Bridge tests against a fake gateway that closes with a given code."""
 
 import asyncio
 import logging
@@ -15,7 +15,7 @@ from custom_components.fogar.const import DOMAIN
 
 @pytest.fixture
 def gateway(aiohttp_server, socket_enabled):
-    """Fábrica: gateway que acepta /ws/ha, lee el handshake y cierra con `code`."""
+    """Factory: a gateway that accepts /ws/ha, reads the handshake and closes with `code`."""
     connections: list[int] = []
 
     async def make(code: int):
@@ -38,7 +38,7 @@ def gateway(aiohttp_server, socket_enabled):
 async def _run_until_stops(hass: HomeAssistant, url: str) -> FogarBridge:
     bridge = FogarBridge(hass, "entry1", url, "tok", "0.1.0", lambda: None)
     bridge.start()
-    await bridge._task  # los cierres sin reconexión terminan la tarea
+    await bridge._task  # closes without reconnection end the task
     return bridge
 
 
@@ -58,9 +58,9 @@ async def test_4201_opens_a_repair_issue_retries_and_ready_clears_it(
         await ws.prepare(request)
         await ws.receive_json()
         connections += 1
-        if connections == 1:  # hay otro HA vivo: rechaza
+        if connections == 1:  # another HA is live: reject
             await ws.close(code=4201)
-        else:  # el otro desapareció
+        else:  # the other one is gone
             await ws.send_json({"type": "ready", "gateway": "g", "version": "5", "protocol": 5})
             await ws.receive()
         return ws
@@ -79,8 +79,8 @@ async def test_4201_opens_a_repair_issue_retries_and_ready_clears_it(
         issue = registry.async_get_issue(DOMAIN, "bridge_taken_entry1")
         assert issue.translation_key == "bridge_taken"
         assert issue.is_fixable is False
-        assert "Otro Home Assistant" in caplog.text
-        await _until(lambda: bridge.connected)  # reintentó solo
+        assert "Another Home Assistant" in caplog.text
+        await _until(lambda: bridge.connected)  # retried on its own
     assert connections == 2
     assert registry.async_get_issue(DOMAIN, "bridge_taken_entry1") is None
     await bridge.stop()

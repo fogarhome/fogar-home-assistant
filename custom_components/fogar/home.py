@@ -1,13 +1,13 @@
-"""Fogar dentro de Home Assistant (I4, issue #6).
+"""Fogar inside Home Assistant (I4, issue #6).
 
-Usa las puertas HTTP de la 5.0 del gateway con el `token` del aparato, no `/ws/ha`:
+Uses the gateway 5.0 HTTP endpoints with the device `token`, not `/ws/ha`:
 
-- `GET /home/devices` (`home:read`): los aparatos de Fogar, que el `binary_sensor` convierte en
-  dispositivos de HA. Se leen al arrancar, con `resync`, cuando un evento nombra un aparato que
-  no se conoce y, de respaldo, cada `DEVICES_REFRESH`.
-- `GET /events` (SSE, `conversations:read`): lo que pasa en las conversaciones. Los tipos de
-  `EVENT_FIELDS` se disparan en el bus de HA como `fogar_<tipo>`, solo con identificadores:
-  nunca texto del usuario ni del asistente.
+- `GET /home/devices` (`home:read`): the Fogar devices, which `binary_sensor` turns into HA
+  devices. Read at startup, on `resync`, when an event names an unknown device and, as a
+  fallback, every `DEVICES_REFRESH`.
+- `GET /events` (SSE, `conversations:read`): what happens in conversations. The types in
+  `EVENT_FIELDS` are fired on the HA bus as `fogar_<type>`, with identifiers only:
+  never user or assistant text.
 """
 
 from __future__ import annotations
@@ -32,15 +32,15 @@ from .const import BACKOFF_INITIAL, BACKOFF_MAX, CONF_CLIENT_ID, CONF_TOKEN, CON
 _LOGGER = logging.getLogger(__name__)
 
 DEVICES_PATH = "/home/devices"
-MAX_ANNOUNCE_LENGTH = 1000  # §18: el gateway rechaza más (422 `invalid_params`)
+MAX_ANNOUNCE_LENGTH = 1000  # §18: the gateway rejects longer ones (422 `invalid_params`)
 EVENTS_PATH = "/events"
-# Respaldo lento: los aparatos nuevos llegan antes por los eventos.
+# Slow fallback: new devices arrive sooner through the events.
 DEVICES_REFRESH = timedelta(minutes=15)
-# El gateway manda `: ping` cada ~15 s: sin nada en 60 s, la conexión está muerta.
+# The gateway sends `: ping` every ~15 s: nothing for 60 s means the connection is dead.
 EVENTS_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=60)
 
-# Lista blanca: tipo de Fogar → campos que pasan al evento de HA. Ningún campo de texto.
-# Un aviso (push) es un `turn_start` con `origin: "push"`.
+# Allowlist: Fogar type → fields passed on to the HA event. No text fields.
+# A notification (push) is a `turn_start` with `origin: "push"`.
 EVENT_FIELDS: dict[str, tuple[str, ...]] = {
     "turn_start": ("conversation", "turn_id", "origin"),
     "turn_end": ("conversation", "turn_id", "reason", "message_id"),
@@ -48,7 +48,7 @@ EVENT_FIELDS: dict[str, tuple[str, ...]] = {
 
 
 class AnnounceError(Exception):
-    """El gateway no aceptó el aviso. `code` es el del gateway (§18) o `unreachable`/`http_<n>`."""
+    """The gateway did not accept the announcement. `code` is the gateway's (§18) or `unreachable`/`http_<n>`."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -56,13 +56,13 @@ class AnnounceError(Exception):
 
 
 class FogarHome:
-    """Aparatos de Fogar (coordinador) y el flujo `/events`."""
+    """Fogar devices (coordinator) and the `/events` stream."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self._hass = hass
         self._base_url = entry.data[CONF_URL]
         self._headers = {"Authorization": f"Bearer {entry.data[CONF_TOKEN]}"}
-        # La propia integración también es un aparato del gateway: no se enseña.
+        # The integration itself is also a gateway device: it is not shown.
         self._own_id = entry.data.get(CONF_CLIENT_ID)
         self._task: asyncio.Task[None] | None = None
         self._last_event_id: str | None = None
@@ -92,7 +92,7 @@ class FogarHome:
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             raise UpdateFailed(f"GET {DEVICES_PATH}: {type(err).__name__}") from err
         if not isinstance(data, list):
-            raise UpdateFailed(f"GET {DEVICES_PATH}: respuesta inesperada")
+            raise UpdateFailed(f"GET {DEVICES_PATH}: unexpected response")
         return {
             str(d["id"]): d
             for d in data
@@ -100,9 +100,9 @@ class FogarHome:
         }
 
     async def async_say(self, device_id: str, text: str) -> None:
-        """Dice `text` por un aparato del hogar sin pasar por el agente (`home:announce`, §18).
+        """Say `text` through a household device without going through the agent (`home:announce`, §18).
 
-        El texto nunca va al log. Un 202 dice que el aviso quedó en cola, no que ya sonó.
+        The text never goes to the log. A 202 means the announcement was queued, not that it played.
         """
         session = async_get_clientsession(self._hass)
         url = f"{self._base_url}{DEVICES_PATH}/{quote(device_id, safe='')}/say"
@@ -155,10 +155,10 @@ class FogarHome:
                     f"{self._base_url}{EVENTS_PATH}", headers=headers, timeout=EVENTS_TIMEOUT
                 ) as resp:
                     if resp.status in (401, 403):
-                        # El reauth lo dispara el puente (4010/4200): aquí, sin bucle rápido.
+                        # The bridge triggers reauth (4010/4200): here, just avoid a fast loop.
                         if not auth_logged:
                             _LOGGER.warning(
-                                "El gateway rechaza el aparato en %s (%s); se reintenta cada %s s",
+                                "The gateway rejects the device on %s (%s); retrying every %s s",
                                 EVENTS_PATH,
                                 resp.status,
                                 BACKOFF_MAX,
@@ -169,19 +169,19 @@ class FogarHome:
                         _LOGGER.debug("GET %s: %s", EVENTS_PATH, resp.status)
                     else:
                         auth_logged = False
-                        backoff = wait = BACKOFF_INITIAL  # el gateway corta cada ~25 s
+                        backoff = wait = BACKOFF_INITIAL  # the gateway cuts the stream every ~25 s
                         self.events_connected = True
                         if not self.coordinator.last_update_success:
-                            # Falló la última lectura: se relee ya, no al refresco lento.
-                            # Directo, sin el antirrebote: solo pasa al (re)conectar.
+                            # The last read failed: re-read now, not at the slow refresh.
+                            # Directly, without the debouncer: this only happens on (re)connect.
                             self._hass.async_create_task(self.coordinator.async_refresh())
                         await self._read(resp)
             except asyncio.CancelledError:
                 raise
             except (aiohttp.ClientError, TimeoutError, OSError) as err:
-                _LOGGER.debug("Flujo %s caído: %s", EVENTS_PATH, type(err).__name__)
-            except Exception as err:  # noqa: BLE001 - nada mata el flujo: se reintenta con espera
-                _LOGGER.warning("Flujo %s: error inesperado (%s)", EVENTS_PATH, type(err).__name__)
+                _LOGGER.debug("%s stream down: %s", EVENTS_PATH, type(err).__name__)
+            except Exception as err:  # noqa: BLE001 - nothing kills the stream: retry with backoff
+                _LOGGER.warning("%s stream: unexpected error (%s)", EVENTS_PATH, type(err).__name__)
             finally:
                 self.events_connected = False
             await asyncio.sleep(wait)
@@ -189,11 +189,11 @@ class FogarHome:
                 backoff = min(backoff * 2, BACKOFF_MAX)
 
     async def _read(self, resp: aiohttp.ClientResponse) -> None:
-        """Lee el SSE: cada bloque `id:`/`data:` acaba en una línea en blanco."""
+        """Read the SSE: each `id:`/`data:` block ends with a blank line."""
         event_id: str | None = None
         data: list[str] = []
         buffer = b""
-        # Sin `readline`: aiohttp falla con líneas de más de 128 KiB (un mensaje largo).
+        # No `readline`: aiohttp fails on lines over 128 KiB (a long message).
         async for chunk in resp.content.iter_any():
             *lines, buffer = (buffer + chunk).split(b"\n")
             for raw in lines:
@@ -202,7 +202,7 @@ class FogarHome:
     def _line(
         self, raw: bytes, event_id: str | None, data: list[str]
     ) -> tuple[str | None, list[str]]:
-        """Una línea del SSE; devuelve el `id` y los `data` acumulados del bloque."""
+        """One SSE line; return the block's `id` and accumulated `data`."""
         line = raw.decode(errors="replace").rstrip("\r")
         if line.startswith("id:"):
             return line[3:].strip(), data
@@ -218,12 +218,12 @@ class FogarHome:
 
     @callback
     def _device_event(self, kind: str, event: dict[str, Any]) -> None:
-        """Eventos `device_*` (gateway 5.2, §18): la lista de aparatos al día sin releerla."""
+        """`device_*` events (gateway 5.2, §18): keep the device list current without re-reading it."""
         device_id = event.get("device_id")
         if not isinstance(device_id, str) or not device_id or device_id == self._own_id:
             return
         if self.coordinator.data is None:
-            return  # todavía no hay lista: la primera lectura ya lo trae
+            return  # no list yet: the first read will include it
         devices = dict(self.coordinator.data)
         if kind in ("device_added", "device_updated"):
             device = event.get("device")
@@ -237,7 +237,7 @@ class FogarHome:
             current = devices.get(device_id)
             connected = kind == "device_connected"
             if current is None:
-                # Un aparato que no se conoce: se relee la lista (con antirrebote).
+                # An unknown device: re-read the list (debounced).
                 self._hass.async_create_task(self.coordinator.async_request_refresh())
             else:
                 devices[device_id] = {
@@ -245,7 +245,7 @@ class FogarHome:
                     "connected": connected,
                     "connected_since": event.get("connected_since") if connected else None,
                 }
-            # Solo el id: para automatizaciones («cuando se conecte el altavoz…»).
+            # Only the id: for automations ("when the speaker connects…").
             self._hass.bus.async_fire(f"{DOMAIN}_{kind}", {"device_id": device_id})
             if current is None:
                 return
@@ -258,13 +258,13 @@ class FogarHome:
         try:
             event = json.loads(raw)
         except ValueError:
-            _LOGGER.debug("Evento no JSON de %s, ignorado", EVENTS_PATH)
+            _LOGGER.debug("Non-JSON event from %s, ignored", EVENTS_PATH)
             return
         if not isinstance(event, dict):
             return
         kind = event.get("type")
-        # Solo tipo e id: el contenido nunca va al log.
-        _LOGGER.debug("Evento de Fogar: %s (id %s)", kind, event_id)
+        # Only type and id: the content never goes to the log.
+        _LOGGER.debug("Fogar event: %s (id %s)", kind, event_id)
         if kind == "resync":
             self._hass.async_create_task(self.coordinator.async_request_refresh())
             return

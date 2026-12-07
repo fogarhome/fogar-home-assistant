@@ -1,4 +1,4 @@
-"""Acciones de Fogar en Home Assistant (issue #8)."""
+"""Fogar actions in Home Assistant (issue #8)."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ ANNOUNCE_SCHEMA = vol.Schema(
     }
 )
 
-# Código del gateway (§18) → clave de traducción. Lo demás cae en `announce_failed`.
+# Gateway code (§18) → translation key. Anything else falls back to `announce_failed`.
 _ERRORS = {
     "missing_scope": "announce_missing_scope",
     "device_offline": "announce_device_offline",
@@ -49,8 +49,8 @@ async def _async_announce(call: ServiceCall) -> None:
     registry = dr.async_get(hass)
     message: str = call.data[ATTR_MESSAGE]
 
-    # Puede haber varios gateways: cada aparato va por el de su entrada.
-    targets: list[tuple[FogarHome, str, str]] = []  # (gateway, id de Fogar, nombre)
+    # There may be several gateways: each device goes through its own entry's gateway.
+    targets: list[tuple[FogarHome, str, str]] = []  # (gateway, Fogar id, name)
     for ha_id in call.data[ATTR_DEVICE_ID]:
         device = registry.async_get(ha_id)
         fogar_id = next((i for d, i in device.identifiers if d == DOMAIN), None) if device else None
@@ -75,11 +75,11 @@ async def _async_announce(call: ServiceCall) -> None:
         targets.append((home, fogar_id, device.name_by_user or device.name or fogar_id))
 
     failure: HomeAssistantError | None = None
-    for home, fogar_id, name in targets:  # una llamada por aparato (§18); se intentan todos
+    for home, fogar_id, name in targets:  # one call per device (§18); all are attempted
         try:
             await home.async_say(fogar_id, message)
         except AnnounceError as err:
-            _LOGGER.debug("announce a %s: %s", fogar_id, err.code)
+            _LOGGER.debug("announce to %s: %s", fogar_id, err.code)
             key = _ERRORS.get(err.code, "announce_failed")
             error_cls = ServiceValidationError if err.code in _ERRORS else HomeAssistantError
             failure = failure or error_cls(

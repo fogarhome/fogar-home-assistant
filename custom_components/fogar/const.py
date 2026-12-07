@@ -1,4 +1,4 @@
-"""Constantes de la integración Fogar."""
+"""Constants for the Fogar integration."""
 
 from __future__ import annotations
 
@@ -8,28 +8,28 @@ DEFAULT_PORT = 8004
 
 CONF_URL = "url"
 CONF_CLIENT_ID = "client_id"
-# 5.0: la credencial del aparato se llama `token` (antes `client_key`).
+# 5.0: the device credential is called `token` (formerly `client_key`).
 CONF_TOKEN = "token"
 CONF_SCOPES = "scopes"
-# Clave de las entradas creadas antes de la 5.0; solo la usa la migración.
+# Key used by entries created before 5.0; only the migration uses it.
 LEGACY_CONF_CLIENT_KEY = "client_key"
 CONF_GATEWAY_NAME = "gateway_name"
-# Opción de la entrada: el interruptor que corta el túnel (issue #5). Por defecto, abierto.
+# Entry option: the switch that cuts the tunnel (issue #5). Open by default.
 CONF_TUNNEL_ENABLED = "tunnel_enabled"
-# Id del usuario de sistema «Fogar» de HA. Solo el id: los tokens los guarda el auth de HA.
+# Id of the "Fogar" HA system user. Only the id: HA auth stores the tokens.
 CONF_HA_USER_ID = "ha_user_id"
 
-# Tipo de cliente con el que la integración se empareja en el gateway.
+# Client type the integration pairs with on the gateway.
 CLIENT_TYPE = "ha"
 
-# Scopes que pide al emparejarse (5.0). Un aparato del hogar llega como mucho a estos;
-# el gateway concede lo pedido ∩ lo que aprobó el administrador al abrir el código.
-# `conversations:*` y `home:read` los usa el canal Fogar → HA (I4). `homeassistant:bridge`
-# es el permiso de `/ws/ha`: sin él el gateway cierra con 4011. No se pide `home:control`:
-# la integración solo transporta, quien decide el control es el gateway.
+# Scopes requested when pairing (5.0). A household device gets at most these; the gateway
+# grants what was requested ∩ what the administrator approved when opening the code.
+# `conversations:*` and `home:read` are used by the Fogar → HA channel (I4).
+# `homeassistant:bridge` is the `/ws/ha` permission: without it the gateway closes with 4011.
+# `home:control` is not requested: the integration only carries traffic; the gateway decides on control.
 SCOPE_BRIDGE = "homeassistant:bridge"
-# `home:announce` (gateway 5.2, §18): hablar por un aparato del hogar con `POST /home/devices/{id}/say`.
-# Es opcional: sin él todo funciona menos la acción `fogar.announce`.
+# `home:announce` (gateway 5.2, §18): speak through a household device with `POST /home/devices/{id}/say`.
+# Optional: without it everything works except the `fogar.announce` action.
 SCOPE_ANNOUNCE = "home:announce"
 REQUESTED_SCOPES = (
     "conversations:read",
@@ -41,26 +41,26 @@ REQUESTED_SCOPES = (
 
 WELL_KNOWN_PATH = "/.well-known/fogar-gateway"
 PAIR_PATH = "/pair"
-# Endpoint del puente en el gateway (§17 de client-protocol.md).
+# Bridge endpoint on the gateway (§17 of client-protocol.md).
 BRIDGE_PATH = "/ws/ha"
 
-# Versión de protocolo del gateway 5.0 (obligatoria en el handshake; 4003 si no coincide).
+# Gateway 5.0 protocol version (required in the handshake; 4003 if it does not match).
 PROTOCOL_VERSION = 5
 
-# Reconexión con backoff creciente (segundos).
+# Reconnection with increasing backoff (seconds).
 BACKOFF_INITIAL = 1.0
 BACKOFF_MAX = 60.0
 
-# Códigos de cierre del gateway (ver docs/client-protocol.md del gateway, §13).
+# Gateway close codes (see the gateway's docs/client-protocol.md, §13).
 CLOSE_INVALID_CREDENTIAL = 4010
 CLOSE_CREDENTIAL_REVOKED = 4200
 CLOSE_PROTOCOL_UNSUPPORTED = 4003
 CLOSE_MISSING_SCOPE = 4011
-# Otra conexión ocupa el puente (solo admite una): nos sustituyó o nos rechazó.
+# Another connection holds the bridge (only one is allowed): it replaced or rejected us.
 CLOSE_REPLACED = 4201
-# Tras un 4201 se reintenta despacio, sin pelearse con la otra (segundos).
+# After a 4201, retry slowly without fighting the other one (seconds).
 REPLACED_RETRY_S = 300.0
-# 4000–4899: no se reconecta solo. 4900–4999: se reconecta con espera.
+# 4000–4899: no automatic reconnect. 4900–4999: reconnect with backoff.
 CLOSE_NO_RETRY_MIN = 4000
 CLOSE_NO_RETRY_MAX = 4899
 

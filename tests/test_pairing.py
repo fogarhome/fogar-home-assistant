@@ -1,4 +1,4 @@
-"""Tests de `async_pair` contra respuestas de `/pair` reales (gateway 5.x y 4.x)."""
+"""Tests for `async_pair` against real `/pair` responses (gateway 5.x and 4.x)."""
 
 import pytest
 
@@ -40,7 +40,7 @@ async def test_pair_5x(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker)
     assert sent["client_type"] == "ha"
     assert sent["scopes"] == list(REQUESTED_SCOPES)
     assert "homeassistant:bridge" in sent["scopes"]
-    assert "home:control" not in sent["scopes"]  # la integración solo transporta
+    assert "home:control" not in sent["scopes"]  # the integration only carries traffic
 
 
 async def test_pair_4x_gateway(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
@@ -68,7 +68,7 @@ async def test_pair_malformed(hass: HomeAssistant, aioclient_mock: AiohttpClient
 async def test_well_known_without_name(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Desde la 5.0 `/.well-known` no trae el nombre."""
+    """Since 5.0 `/.well-known` does not include the name."""
     aioclient_mock.get(
         f"{BASE}/.well-known/fogar-gateway",
         json={"service": "fogar-gateway", "version": "5.1.0", "instance_id": "ab"},
@@ -87,7 +87,7 @@ def test_describe_error_follows_the_cause() -> None:
         except TimeoutError as err:
             raise CannotConnect from err
     except CannotConnect as err:
-        assert describe_error(err) == "sin respuesta en 5 s"
+        assert describe_error(err) == "no answer within 5 s"
     assert describe_error(CannotConnect("unexpected status 502")) == (
         "CannotConnect: unexpected status 502"
     )

@@ -1,4 +1,4 @@
-"""Fixtures comunes."""
+"""Shared fixtures."""
 
 import pytest
 from homeassistant.setup import async_setup_component
@@ -6,22 +6,22 @@ from homeassistant.setup import async_setup_component
 
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
-    """Permite cargar custom_components/fogar en los tests."""
+    """Allow loading custom_components/fogar in the tests."""
     yield
 
 
 @pytest.fixture(autouse=True)
 async def setup_homeassistant(hass):
-    """`conversation` (dependencia del manifest) pide que `homeassistant` esté montado."""
+    """`conversation` (a manifest dependency) requires `homeassistant` to be set up."""
     assert await async_setup_component(hass, "homeassistant", {})
 
 
 @pytest.fixture(autouse=True)
 def no_unique_id_backfill():
-    """Al arrancar, una entrada sin `unique_id` lo pide al gateway en segundo plano.
+    """On startup, an entry without a `unique_id` asks the gateway for it in the background.
 
-    En los tests no hay gateway en esa URL: la petición haría DNS después de cerrar el
-    resolvedor (error en el teardown, en el CI). Quien lo prueba lo vuelve a parchear.
+    In the tests there is no gateway at that URL: the request would do DNS after the resolver
+    is closed (a teardown error, in CI). Tests that exercise it patch it again.
     """
     from unittest.mock import patch
 
