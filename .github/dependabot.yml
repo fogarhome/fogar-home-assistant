@@ -1,17 +1,17 @@
 version: 2
 updates:
-  # Una PR por ecosistema y semana, no una por dependencia.
+  # One PR per ecosystem and week, not one per dependency.
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
     cooldown:
-      default-days: 3 # no se proponen versiones publicadas hace menos de 3 días
+      default-days: 3 # do not propose versions published less than 3 days ago
     groups:
       pip:
         patterns: ["*"]
-    # Fijadas a las versiones que trae el Home Assistant de pytest-homeassistant-custom-component:
-    # subirlas por libre rompe los tests (#29).
+    # Pinned to the versions bundled with the Home Assistant from pytest-homeassistant-custom-component:
+    # bumping them on their own breaks the tests (#29).
     ignore:
       - dependency-name: hassil
       - dependency-name: home-assistant-intents

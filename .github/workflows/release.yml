@@ -1,5 +1,5 @@
-# Release común de fogarhome (fogarhome/.github): versión, CHANGELOG, tag y GitHub Release con
-# fogar.zip (la integración), SHA256SUMS y attestation de procedencia.
+# Shared fogarhome release (fogarhome/.github): version, CHANGELOG, tag and GitHub Release with
+# fogar.zip (the integration), SHA256SUMS and a provenance attestation.
 name: release
 
 on:
@@ -11,19 +11,19 @@ permissions: {}
 jobs:
   release:
     uses: fogarhome/.github/.github/workflows/release.yml@main
-    # Los secretos del environment release (clave del bot) solo llegan a un workflow de otro repo así.
+    # This is the only way the release environment secrets (the bot key) reach a workflow in another repo.
     secrets: inherit
     permissions:
       contents: write
       id-token: write
       attestations: write
     with:
-      # La versión vive en el manifiesto de la integración.
+      # The version lives in the integration manifest.
       version-cmd: >-
         jq --arg v "$VERSION" '.version = $v' custom_components/fogar/manifest.json > manifest.json.tmp &&
         mv manifest.json.tmp custom_components/fogar/manifest.json
-      # Contenido de custom_components/fogar/ en la raíz del zip (el formato de zip_release de HACS).
-      # Checkout limpio: no hay __pycache__ que excluir.
+      # Contents of custom_components/fogar/ at the zip root (the HACS zip_release format).
+      # Clean checkout: no __pycache__ to exclude.
       build: >-
         mkdir -p dist &&
         cd custom_components/fogar &&
