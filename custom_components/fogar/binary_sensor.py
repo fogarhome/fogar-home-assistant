@@ -1,4 +1,4 @@
-"""Estado de la conexión con el gateway y de cada aparato de Fogar (issue #6)."""
+"""Connection state of the gateway and of each Fogar device (issue #6)."""
 
 from __future__ import annotations
 
@@ -32,12 +32,12 @@ async def async_setup_entry(
 
     @callback
     def _add_new_devices() -> None:
-        """Los aparatos nuevos aparecen sin recargar la integración."""
-        # shortcut: los que desaparecen quedan «no disponibles», no se borran del registro.
+        """New devices appear without reloading the integration."""
+        # shortcut: devices that disappear become "unavailable"; they are not removed from the registry.
         data = coordinator.data or {}
         new = [d for d in data if d not in known]
         known.update(new)
-        # El sensor de conexión solo si el gateway da `connected` (5.2, §18).
+        # The connection sensor only if the gateway provides `connected` (5.2, §18).
         new_connected = [d for d, v in data.items() if "connected" in v and d not in known_connected]
         known_connected.update(new_connected)
         entities: list[BinarySensorEntity] = [
@@ -52,7 +52,7 @@ async def async_setup_entry(
 
 
 class FogarConnectionSensor(BinarySensorEntity):
-    """Encendido si el puente con el gateway está abierto."""
+    """On if the bridge to the gateway is open."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "connection"
@@ -87,10 +87,10 @@ class FogarConnectionSensor(BinarySensorEntity):
 
 
 class FogarDeviceSensor(CoordinatorEntity[DataUpdateCoordinator[dict]], BinarySensorEntity):
-    """Un aparato de Fogar: encendido si está activo en el gateway.
+    """A Fogar device: on if it is active on the gateway.
 
-    `GET /home/devices` no dice si está conectado ahora: da `is_active` y `last_seen_at`.
-    Por eso no es un sensor de conexión: decir «conectado» sería mentir.
+    `GET /home/devices` does not say whether it is connected right now: it gives `is_active`
+    and `last_seen_at`. That is why this is not a connectivity sensor: "connected" would be a lie.
     """
 
     _attr_has_entity_name = True
@@ -130,9 +130,9 @@ class FogarDeviceSensor(CoordinatorEntity[DataUpdateCoordinator[dict]], BinarySe
 
 
 class FogarDeviceConnectedSensor(FogarDeviceSensor):
-    """Un aparato de Fogar: encendido si tiene ahora alguna conexión viva (gateway 5.2, §18).
+    """A Fogar device: on if it currently has a live connection (gateway 5.2, §18).
 
-    Se mantiene al día con los eventos `device_connected`/`device_disconnected` de `/events`.
+    Kept up to date with the `device_connected`/`device_disconnected` events from `/events`.
     """
 
     _attr_translation_key = "device_connected"

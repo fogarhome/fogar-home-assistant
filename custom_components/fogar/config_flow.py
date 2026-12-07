@@ -1,4 +1,4 @@
-"""Alta de Fogar en Home Assistant: dirección del gateway y código de emparejamiento."""
+"""Fogar setup in Home Assistant: gateway address and pairing code."""
 
 from __future__ import annotations
 
@@ -42,9 +42,9 @@ STEP_PAIR_SCHEMA = vol.Schema({vol.Required("code"): str})
 
 
 class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Config flow de Fogar."""
+    """Fogar config flow."""
 
-    VERSION = 2  # 2: `token` y `scopes` (gateway 5.0)
+    VERSION = 2  # 2: `token` and `scopes` (gateway 5.0)
 
     def __init__(self) -> None:
         self._url: str | None = None
@@ -53,7 +53,7 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Paso 1: dónde está el gateway (en casa o en una VPS)."""
+        """Step 1: where the gateway is (at home or on a VPS)."""
         errors: dict[str, str] = {}
         reasons: list[str] = []
         if user_input is not None:
@@ -71,18 +71,18 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                             "cannot_connect" if isinstance(err, CannotConnect) else "not_fogar"
                         )
                         reasons.append(f"{url}: {describe_error(err)}")
-                        _LOGGER.warning("Alta de Fogar: %s → %s", url, describe_error(err))
+                        _LOGGER.warning("Fogar setup: %s → %s", url, describe_error(err))
                     else:
                         errors = {}
                         break
             if not errors:
                 if info.gateway_id:
-                    # Mismo `unique_id` que por descubrimiento: no se vuelve a ofrecer.
+                    # Same `unique_id` as discovery uses: it is not offered again.
                     await self.async_set_unique_id(info.gateway_id)
                     self._abort_if_unique_id_configured(updates={CONF_URL: url})
                 else:
-                    # Gateway anterior a la 5.2, sin id fijo: al menos no dos veces la misma URL
-                    # (dos entradas en el mismo gateway se echarían una a otra con 4201).
+                    # Gateway older than 5.2, without a stable id: at least not the same URL twice
+                    # (two entries on the same gateway would kick each other out with 4201).
                     self._async_abort_entries_match({CONF_URL: url})
                 self._url = url
                 self._gateway_name = info.name or urlsplit(url).hostname or "Fogar"
@@ -97,7 +97,7 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_pair(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Paso 2: el código de 6 cifras que enseña el gateway (`fogar-gw pair` o el panel)."""
+        """Step 2: the 6-digit code the gateway shows (`fogar-gw pair` or the web panel)."""
         assert self._url is not None
         errors: dict[str, str] = {}
         reason = ""
@@ -120,10 +120,10 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                 except CannotConnect as err:
                     errors["base"] = "cannot_connect"
                     reason = f"{self._url}: {describe_error(err)}"
-                    _LOGGER.warning("Emparejado con Fogar: %s", reason)
+                    _LOGGER.warning("Fogar pairing: %s", reason)
                 else:
                     if SCOPE_BRIDGE not in pairing.scopes:
-                        # Crear la entrada solo llevaría a un 4011 en cada conexión.
+                        # Creating the entry would only lead to a 4011 on every connection.
                         errors["base"] = "missing_bridge_scope"
                     else:
                         data = {
@@ -135,7 +135,7 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                         }
                         if self.source == "reauth":
                             return self.async_update_reload_and_abort(
-                                # data_updates: conserva lo demás de la entrada (el id del usuario «Fogar»).
+                                # data_updates: keeps the rest of the entry (the "Fogar" user id).
                                 self._get_reauth_entry(), data_updates=data
                             )
                         return self.async_create_entry(
@@ -151,11 +151,11 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_zeroconf(
         self, discovery_info: ZeroconfServiceInfo
     ) -> ConfigFlowResult:
-        """El gateway se anuncia por mDNS (`_fogar-gateway._tcp`, 5.2): solo falta el código."""
+        """The gateway announces itself over mDNS (`_fogar-gateway._tcp`, 5.2): only the code is missing."""
         props = discovery_info.properties
         gateway_id = props.get("gateway_id")
         if not gateway_id:
-            # Anterior a la 5.2: sin identificador fijo no se ofrece (§ «Anuncio mDNS»).
+            # Older than 5.2: without a stable identifier it is not offered (§ "mDNS announcement").
             return self.async_abort(reason="no_gateway_id")
         scheme = "https" if props.get("https") == "1" else "http"
         host = discovery_info.host
@@ -163,25 +163,25 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
             host = f"[{host}]"
         url = f"{scheme}://{host}:{discovery_info.port}"
         await self.async_set_unique_id(gateway_id)
-        # Sin `updates`: el `gateway_id` es público y el anuncio no está autenticado; si
-        # cambiara la URL guardada, cualquiera en la LAN se llevaría el token de «ha».
+        # No `updates`: the `gateway_id` is public and the announcement is not authenticated; if
+        # it changed the stored URL, anyone on the LAN could walk off with the "ha" token.
         self._abort_if_unique_id_configured()
         try:
             info = await async_get_gateway_info(async_get_clientsession(self.hass), url)
         except (CannotConnect, NotAFogarGateway) as err:
-            _LOGGER.warning("Descubrimiento de Fogar: %s → %s", url, describe_error(err))
+            _LOGGER.warning("Fogar discovery: %s → %s", url, describe_error(err))
             return self.async_abort(
                 reason="cannot_connect" if isinstance(err, CannotConnect) else "not_fogar",
                 description_placeholders={"error": f"{url}: {describe_error(err)}"},
             )
         if info.gateway_id != gateway_id:
-            # La dirección anunciada llega a otro gateway: no se fía.
+            # The announced address reaches a different gateway: do not trust it.
             return self.async_abort(
                 reason="not_fogar",
-                description_placeholders={"error": f"{url}: es otro gateway"},
+                description_placeholders={"error": f"{url}: a different gateway"},
             )
         self._url = url
-        # «Fogar Gateway (mi-servidor)» → lo que se enseña en «Descubiertos».
+        # "Fogar Gateway (my-server)" → what is shown under "Discovered".
         name = discovery_info.name.split("._fogar-gateway", 1)[0] or "Fogar"
         self._gateway_name = name
         self.context["title_placeholders"] = {"name": name}
@@ -190,7 +190,7 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
-        """La clave dejó de valer (4010/4200): se vuelve a emparejar con la misma URL."""
+        """The credential stopped working (4010/4200): pair again with the same URL."""
         self._url = entry_data[CONF_URL]
         self._gateway_name = entry_data.get(CONF_GATEWAY_NAME, "Fogar")
         return await self.async_step_pair()

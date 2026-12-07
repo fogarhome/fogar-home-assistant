@@ -1,4 +1,4 @@
-"""Tests del usuario de sistema «Fogar»."""
+"""Tests for the "Fogar" system user."""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 

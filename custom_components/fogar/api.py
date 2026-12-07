@@ -1,4 +1,4 @@
-"""Descubrimiento y emparejamiento con un gateway de Fogar (HTTP)."""
+"""Discovery of and pairing with a Fogar gateway (HTTP)."""
 
 from __future__ import annotations
 
@@ -14,51 +14,51 @@ REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=5)
 
 
 class FogarError(Exception):
-    """Error base."""
+    """Base error."""
 
 
 class CannotConnect(FogarError):
-    """No se llega al gateway."""
+    """The gateway cannot be reached."""
 
 
 class NotAFogarGateway(FogarError):
-    """Responde algo, pero no es un gateway de Fogar."""
+    """Something answers, but it is not a Fogar gateway."""
 
 
 class GatewayTooOld(FogarError):
-    """El gateway no habla el protocolo 5 (es anterior a la 5.0)."""
+    """The gateway does not speak protocol 5 (it is older than 5.0)."""
 
 
 class InvalidCode(FogarError):
-    """Código de emparejamiento inválido, caducado o ya usado."""
+    """Pairing code is invalid, expired or already used."""
 
 
 def describe_error(err: BaseException) -> str:
-    """Motivo legible de un fallo, para enseñarlo en el alta y en el registro.
+    """Human-readable reason for a failure, shown in the setup flow and in the log.
 
-    Sube por la cadena de causas (`raise X from err`) hasta el error de red real.
+    Walks up the cause chain (`raise X from err`) to the actual network error.
     """
     while err.__cause__ is not None and not str(err):
         err = err.__cause__
     if isinstance(err, TimeoutError):
-        return f"sin respuesta en {REQUEST_TIMEOUT.total:g} s"
+        return f"no answer within {REQUEST_TIMEOUT.total:g} s"
     return f"{type(err).__name__}: {err}" if str(err) else type(err).__name__
 
 
 @dataclass(frozen=True)
 class GatewayInfo:
-    """Lo que publica `/.well-known/fogar-gateway`."""
+    """What `/.well-known/fogar-gateway` publishes."""
 
     version: str
-    # Desde la 5.0 `/.well-known` ya no publica el nombre: llega en la respuesta de /pair.
+    # Since 5.0 `/.well-known` no longer publishes the name: it comes in the /pair response.
     name: str | None = None
-    # 5.2 (#472): identificador fijo del gateway, el `unique_id` de la entrada. Antes, `None`.
+    # 5.2 (#472): stable gateway identifier, the entry's `unique_id`. Before that, `None`.
     gateway_id: str | None = None
 
 
 @dataclass(frozen=True)
 class Pairing:
-    """Resultado de un emparejamiento correcto."""
+    """Result of a successful pairing."""
 
     client_id: str
     token: str
@@ -67,9 +67,9 @@ class Pairing:
 
 
 def normalize_url(address: str) -> str:
-    """Convierte `host`, `host:puerto` o una URL en una URL base sin barra final.
+    """Turn `host`, `host:port` or a URL into a base URL without a trailing slash.
 
-    Sin esquema se asume `http://` y el puerto 8004, como el resto de clientes.
+    Without a scheme, `http://` and port 8004 are assumed, like the other clients.
     """
     address = address.strip().rstrip("/")
     if not address:
@@ -86,11 +86,11 @@ def normalize_url(address: str) -> str:
 
 
 def url_candidates(address: str) -> list[str]:
-    """Las URLs que probar para lo que escribió el usuario, en orden.
+    """The URLs to try for what the user typed, in order.
 
-    Con esquema, solo esa. Sin esquema, `https://` primero y luego `http://` (§0 del protocolo):
-    en la tailnet, un gateway con `fogar-gw access setup` sirve HTTPS en el 8004 y su `http://`
-    responde 400; en la LAN, el `https://` falla en el acto y queda el `http://`.
+    With a scheme, only that one. Without one, `https://` first and then `http://` (protocol §0):
+    on the tailnet, a gateway with `fogar-gw access setup` serves HTTPS on 8004 and its `http://`
+    answers 400; on the LAN, `https://` fails immediately and `http://` remains.
     """
     url = normalize_url(address)
     if "://" in address:
@@ -99,7 +99,7 @@ def url_candidates(address: str) -> list[str]:
 
 
 def ws_url(base_url: str, path: str) -> str:
-    """URL WebSocket (`ws`/`wss`) equivalente a la base HTTP."""
+    """WebSocket URL (`ws`/`wss`) equivalent to the HTTP base URL."""
     scheme = "wss" if base_url.startswith("https://") else "ws"
     return f"{scheme}://{base_url.split('://', 1)[1]}{path}"
 
@@ -107,20 +107,20 @@ def ws_url(base_url: str, path: str) -> str:
 async def async_get_gateway_info(
     session: aiohttp.ClientSession, base_url: str
 ) -> GatewayInfo:
-    """Comprueba que la URL es un gateway de Fogar."""
+    """Check that the URL is a Fogar gateway."""
     try:
         async with session.get(
             f"{base_url}{WELL_KNOWN_PATH}", timeout=REQUEST_TIMEOUT
         ) as resp:
             if resp.status != 200:
-                raise NotAFogarGateway(f"HTTP {resp.status} en {WELL_KNOWN_PATH}")
+                raise NotAFogarGateway(f"HTTP {resp.status} on {WELL_KNOWN_PATH}")
             data: Any = await resp.json(content_type=None)
     except (aiohttp.ClientError, TimeoutError) as err:
         raise CannotConnect from err
     except ValueError as err:
-        raise NotAFogarGateway(f"respuesta que no es JSON en {WELL_KNOWN_PATH}") from err
+        raise NotAFogarGateway(f"non-JSON response on {WELL_KNOWN_PATH}") from err
     if not isinstance(data, dict) or data.get("service") != "fogar-gateway":
-        raise NotAFogarGateway(f"{WELL_KNOWN_PATH} no dice service=fogar-gateway")
+        raise NotAFogarGateway(f"{WELL_KNOWN_PATH} does not say service=fogar-gateway")
     name = data.get("name")
     gateway_id = data.get("gateway_id")
     return GatewayInfo(
@@ -133,7 +133,7 @@ async def async_get_gateway_info(
 async def async_pair(
     session: aiohttp.ClientSession, base_url: str, code: str, name: str
 ) -> Pairing:
-    """Canjea un código de emparejamiento por el `token` del aparato (5.0)."""
+    """Exchange a pairing code for the device `token` (5.0)."""
     payload = {
         "code": code,
         "name": name,
@@ -156,7 +156,7 @@ async def async_pair(
         raise CannotConnect("malformed pairing response")
     token = data.get("token")
     if not token:
-        # Un gateway 4.x responde `client_key` y luego cerraría el puente con 4003.
+        # A 4.x gateway answers `client_key` and would then close the bridge with 4003.
         if "client_key" in data:
             raise GatewayTooOld
         raise CannotConnect("malformed pairing response")
@@ -173,6 +173,6 @@ async def async_pair(
 
 
 def clean_code(code: str) -> str | None:
-    """Quita espacios; devuelve el código si son 6 cifras, si no `None`."""
+    """Strip spaces; return the code if it is 6 digits, otherwise `None`."""
     digits = "".join(code.split())
     return digits if len(digits) == 6 and digits.isdigit() else None

@@ -1,4 +1,4 @@
-"""Diagnósticos (sin el token del aparato)."""
+"""Diagnostics (without the device token)."""
 
 from __future__ import annotations
 
@@ -26,11 +26,11 @@ async def async_get_config_entry_diagnostics(
             "last_error": bridge.last_error,
             "last_close_code": bridge.last_close_code,
             "gateway": bridge.gateway_info,
-            # Del túnel, solo el estado y cuántos mensajes pasaron; nunca su contenido.
+            # For the tunnel, only its state and how many messages went through; never their content.
             "tunnel": bridge.tunnel_state,
             "tunnel_messages": bridge.tunnel_messages,
         },
-        # De /events y /home/devices, solo el estado y cuántos aparatos; nunca contenido.
+        # For /events and /home/devices, only the state and how many devices; never content.
         "events": {
             "connected": bridge.home.events_connected,
             "devices": len(bridge.home.coordinator.data or {}),

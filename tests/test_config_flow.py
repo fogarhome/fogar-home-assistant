@@ -1,4 +1,4 @@
-"""Tests del config flow."""
+"""Config flow tests."""
 
 from unittest.mock import patch
 
@@ -17,7 +17,7 @@ SETUP = "custom_components.fogar.async_setup_entry"
 
 
 def lan_only(info: GatewayInfo):
-    """Un gateway de la LAN: solo responde por `http://` (el `https://` no conecta)."""
+    """A LAN gateway: it only answers over `http://` (`https://` does not connect)."""
 
     async def fake(session, url: str) -> GatewayInfo:
         if url.startswith("https://"):
@@ -72,7 +72,7 @@ async def test_full_flow(hass: HomeAssistant) -> None:
 
 
 async def test_migrate_v1_entry(hass: HomeAssistant) -> None:
-    """Las entradas anteriores a la 5.0 guardaban `client_key`: pasa a `token`."""
+    """Entries from before 5.0 stored `client_key`: it becomes `token`."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         version=1,
@@ -88,7 +88,7 @@ async def test_migrate_v1_entry(hass: HomeAssistant) -> None:
 
 
 async def test_pair_without_bridge_scope_creates_no_entry(hass: HomeAssistant) -> None:
-    """Si /pair no concede `homeassistant:bridge`, /ws/ha cerraría con 4011: se avisa."""
+    """If /pair does not grant `homeassistant:bridge`, /ws/ha would close with 4011: warn."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -106,7 +106,7 @@ async def test_pair_without_bridge_scope_creates_no_entry(hass: HomeAssistant) -
 
 
 async def test_reauth_keeps_ha_user_id(hass: HomeAssistant) -> None:
-    """Reemparejar no puede perder el id del usuario «Fogar»: quedaría un admin huérfano."""
+    """Re-pairing must not lose the "Fogar" user id: it would leave an orphaned admin."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         version=2,
@@ -129,7 +129,7 @@ async def test_reauth_keeps_ha_user_id(hass: HomeAssistant) -> None:
 
 
 async def test_tailnet_gateway_is_reached_by_https(hass: HomeAssistant) -> None:
-    """En la tailnet con `fogar-gw access setup`, sin esquema se llega por `https://`."""
+    """On the tailnet with `fogar-gw access setup`, a schemeless address is reached over `https://`."""
     seen: list[str] = []
 
     async def fake(session, url: str) -> GatewayInfo:
@@ -166,7 +166,7 @@ async def test_explicit_scheme_is_the_only_try(hass: HomeAssistant) -> None:
 
 
 async def test_cannot_connect_shows_the_real_reason(hass: HomeAssistant) -> None:
-    """El alta enseña por qué no llega (DNS, TLS, plazo...), no solo «no se llega»."""
+    """Setup shows why it cannot connect (DNS, TLS, timeout...), not just "cannot connect"."""
 
     async def fake(session, url: str) -> GatewayInfo:
         raise CannotConnect from OSError("Name or service not known")

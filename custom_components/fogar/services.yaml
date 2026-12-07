@@ -8,7 +8,7 @@ announce:
           multiple: true
     message:
       required: true
-      example: "La lavadora ha terminado"
+      example: "The washing machine has finished"
       selector:
         text:
           multiline: true

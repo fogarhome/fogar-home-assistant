@@ -1,4 +1,4 @@
-"""Tests de las utilidades sin red."""
+"""Tests for the network-free helpers."""
 
 import pytest
 

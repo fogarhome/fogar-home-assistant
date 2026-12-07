@@ -1,4 +1,4 @@
-"""Diagnósticos: estado del puente, del túnel y del usuario, sin ningún token."""
+"""Diagnostics: bridge, tunnel and user state, without any token."""
 
 from unittest.mock import patch
 
