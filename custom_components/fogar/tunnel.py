@@ -55,6 +55,8 @@ ALLOWED_TYPES = frozenset(
         "config/area_registry/list",
         "config/device_registry/list",
         "config/entity_registry/list",
+        # Read-only, by `entity_ids`: the only registry command that returns entity aliases.
+        "config/entity_registry/get_entries",
         "config/label_registry/list",
         "homeassistant/expose_entity/list",
     }
@@ -105,6 +107,7 @@ ALLOWED_SERVICES: dict[str, frozenset[str]] = {
         ),
         "valve": ("close_valve", "open_valve", "set_valve_position"),
         "siren": ("turn_on", "turn_off"),
+        "vacuum": ("start", "pause", "stop", "return_to_base"),
     }.items()
 }
 

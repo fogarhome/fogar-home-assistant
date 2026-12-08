@@ -169,6 +169,7 @@ ALLOWED = [
     {"type": "get_states"},
     {"type": "unsubscribe_events", "subscription": 3},
     {"type": "config/entity_registry/list"},
+    {"type": "config/entity_registry/get_entries", "entity_ids": ["light.sala"]},
     {"type": "homeassistant/expose_entity/list"},
     {"type": "subscribe_events", "event_type": "state_changed"},
     {"type": "subscribe_events", "event_type": "label_registry_updated"},
@@ -179,8 +180,11 @@ ALLOWED = [
         "service_data": {"brightness_pct": 50},
         "target": {"entity_id": "light.sala"},
     },
+    {"type": "call_service", "domain": "vacuum", "service": "return_to_base"},
 ]
 DENIED = [
+    {"type": "config/entity_registry/update", "entity_id": "light.sala"},
+    {"type": "call_service", "domain": "vacuum", "service": "send_command"},
     {"type": "config/auth/create", "name": "x"},
     {"type": "auth/long_lived_access_token", "client_name": "x", "lifespan": 365},
     {"type": "config/auth_provider/homeassistant/create"},
