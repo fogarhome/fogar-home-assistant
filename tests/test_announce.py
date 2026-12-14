@@ -82,7 +82,7 @@ async def setup(hass: HomeAssistant, gateway):
 
 
 def _ha_id(hass: HomeAssistant, fogar_id: str) -> str:
-    return dr.async_get(hass).async_get_device(identifiers={(DOMAIN, fogar_id)}).id
+    return dr.async_get(hass).async_get_devices(identifiers={(DOMAIN, fogar_id)})[0].id
 
 
 async def _announce(hass: HomeAssistant, devices, message="La lavadora ha terminado"):
@@ -144,7 +144,7 @@ async def test_announce_tries_all_devices_and_reports_the_failure(hass, gateway,
 
 
 async def test_announce_rejects_the_gateway_device(hass, gateway, setup) -> None:
-    gw_device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, setup.entry_id)})
+    gw_device = dr.async_get(hass).async_get_devices(identifiers={(DOMAIN, setup.entry_id)})[0]
     with pytest.raises(ServiceValidationError) as err:
         await _announce(hass, gw_device.id)
     assert err.value.translation_key == "announce_not_a_fogar_device"

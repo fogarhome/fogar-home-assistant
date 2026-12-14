@@ -1,3 +1,7 @@
 pytest-homeassistant-custom-component
-hassil==3.5.0
-home-assistant-intents==2026.1.28
+# Pinned to the versions that the Home Assistant pulled in by pytest-homeassistant-custom-component
+# (homeassistant==2026.10.4) requires in homeassistant/components/conversation/manifest.json.
+# These follow Home Assistant, not us: bump them together with it.
+gazetteer-matcher==1.1.0
+hassil==3.12.1
+home-assistant-intents==2026.10.6
