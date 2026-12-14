@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.14" # pytest-homeassistant-custom-component 0.13.37x (HA 2026.10) requires >=3.14
       - run: pip install -r requirements_test.txt
       - run: pytest
 

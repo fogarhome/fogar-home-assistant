@@ -10,11 +10,14 @@ updates:
     groups:
       pip:
         patterns: ["*"]
-    # Pinned to the versions bundled with the Home Assistant from pytest-homeassistant-custom-component:
-    # bumping them on their own breaks the tests (#29).
+    # These are not capped to dodge breakage: they follow Home Assistant. requirements_test.txt pins the
+    # exact versions required by the conversation integration of the HA that
+    # pytest-homeassistant-custom-component pulls in; bumping them on their own breaks the tests (#29).
+    # Bump them by hand together with that HA.
     ignore:
       - dependency-name: hassil
       - dependency-name: home-assistant-intents
+      - dependency-name: gazetteer-matcher
   - package-ecosystem: github-actions
     directory: /
     schedule:
