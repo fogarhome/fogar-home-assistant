@@ -135,12 +135,12 @@ def _sensor(hass: HomeAssistant, device_id: str) -> str | None:
 
 async def test_devices_become_ha_devices(hass: HomeAssistant, gateway, setup) -> None:
     registry = dr.async_get(hass)
-    gw_device = registry.async_get_device(identifiers={(DOMAIN, setup.entry_id)})
-    mac = registry.async_get_device(identifiers={(DOMAIN, "c-mac")})
+    gw_device = registry.async_get_devices(identifiers={(DOMAIN, setup.entry_id)})[0]
+    mac = registry.async_get_devices(identifiers={(DOMAIN, "c-mac")})[0]
     assert mac.name == "Mac"
     assert mac.via_device_id == gw_device.id
     # The integration itself does not show up as a device.
-    assert registry.async_get_device(identifiers={(DOMAIN, "c-ha")}) is None
+    assert not registry.async_get_devices(identifiers={(DOMAIN, "c-ha")})
 
     state = hass.states.get(_sensor(hass, "c-mac"))
     assert state.state == "on"
@@ -380,7 +380,7 @@ async def test_device_added_updated_removed(hass: HomeAssistant, gateway, setup5
     await gateway.events.put(sse({"type": "device_added", "device_id": "c-tele", "device": new}, 1))
     await _until(lambda: _connected_sensor(hass, "c-tele") and _sensor(hass, "c-tele"))
     await hass.async_block_till_done()
-    assert dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "c-tele")}).name == "Tele"
+    assert dr.async_get(hass).async_get_devices(identifiers={(DOMAIN, "c-tele")})[0].name == "Tele"
 
     await gateway.events.put(sse({"type": "device_updated", "device_id": "c-tele",
                                   "device": {**new, "is_active": False}}, 2))
