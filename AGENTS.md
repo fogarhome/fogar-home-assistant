@@ -30,6 +30,7 @@ there. This repo's own skills are edited in `.claude/skills/` and mirrored to `.
 - **Python tooling, packaging, typing** → modern-python
 - **Home Assistant integration code** → ha-integration-knowledge, ha-review, ha-quality-scale-verify; home-assistant-best-practices for automations/config
 - **Any code change (always on)** → Ponytail rules below: smallest complete change; ponytail-review on diffs, ponytail-audit / ponytail-debt for bloat
+- **Writing anything in the repo (always on)** → English rule below: docs, comments, logs, errors, commits, PRs and issues in English; only i18n translations stay in other languages
 - **A task keeps needing knowledge no skill here covers** → skill-scout (finds and audits; never installs)
 
 Use them in every development, review, audit, critique and improvement flow, not only when asked.
@@ -102,4 +103,14 @@ Take the first option that fully works:
 - A shortcut with a known limit gets a code comment in this form: `shortcut: <the limit>, <when to upgrade>`.
 
 Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for.
+
+### English only
+
+Everything written in a fogarhome repository is in English:
+
+- README, `docs/`, CHANGELOG, AGENTS.md / CLAUDE.md and any other documentation.
+- Code comments, docstrings, log messages and error messages.
+- Commit messages, branch names, pull request and issue titles and bodies, review comments.
+
+The only exception is end-user text that goes through translation (i18n): the source strings are English and other languages, such as `translations/es.json` or the `es` locale of a website, stay as translations. When you touch existing text in another language, write the new or changed part in English.
 <!-- END:fogar-skills -->
