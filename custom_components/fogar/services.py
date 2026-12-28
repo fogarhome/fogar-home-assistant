@@ -54,7 +54,7 @@ async def _async_announce(call: ServiceCall) -> None:
 
     # There may be several gateways: each device goes through its own entry's gateway.
     targets: list[tuple[FogarHome, str, str]] = []  # (gateway, Fogar id, name)
-    for ha_id in call.data[ATTR_DEVICE_ID]:
+    for ha_id in dict.fromkeys(call.data[ATTR_DEVICE_ID]):  # the same device twice speaks once
         device = registry.async_get(ha_id)
         fogar_id = next((i for d, i in device.identifiers if d == DOMAIN), None) if device else None
         home = None
