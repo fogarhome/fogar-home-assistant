@@ -207,6 +207,34 @@ def _service_call(hass: HomeAssistant, payload: dict[str, Any]) -> dict[str, Any
     return command
 
 
+def _drop_tokens(state: Any) -> None:
+    """Remove the access tokens HA puts in a state's attributes (cameras, media players).
+
+    They open the camera or the picture without logging in; the gateway does not use them.
+    """
+    attributes = state.get("attributes") if isinstance(state, dict) else None
+    if not isinstance(attributes, dict):
+        return
+    attributes.pop("access_token", None)
+    for key in ("entity_picture", "entity_picture_local"):
+        picture = attributes.get(key)
+        if isinstance(picture, str) and "token=" in picture:
+            del attributes[key]
+
+
+def _without_tokens(payload: dict[str, Any]) -> None:
+    """`get_states` results and `state_changed` events, without tokens (in place)."""
+    if payload.get("type") == "result" and isinstance(payload.get("result"), list):
+        for state in payload["result"]:
+            _drop_tokens(state)
+    elif payload.get("type") == "event":
+        event = payload.get("event")
+        data = event.get("data") if isinstance(event, dict) else None
+        if isinstance(data, dict):
+            _drop_tokens(data.get("new_state"))
+            _drop_tokens(data.get("old_state"))
+
+
 class HaTunnel:
     """Internal connection to the HA API, forwarded over the bridge."""
 
@@ -398,6 +426,7 @@ class HaTunnel:
         if not isinstance(payload, dict):
             _LOGGER.debug("Tunnel: message from HA is not an object, ignored")
             return
+        _without_tokens(payload)
         text = json.dumps({"type": "ha_ws", "payload": payload}, ensure_ascii=False)
         _LOGGER.debug(
             "Tunnel HA → gateway: type=%s id=%s len=%d",
