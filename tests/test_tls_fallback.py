@@ -67,4 +67,4 @@ async def test_no_tls_at_all_still_falls_back_to_http(hass: HomeAssistant) -> No
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {CONF_URL: "mi-servidor"}
         )
-    assert result["step_id"] == "pair"
+    assert result["step_id"] == "pair_insecure"

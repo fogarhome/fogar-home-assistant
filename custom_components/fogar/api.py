@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from ipaddress import ip_address
 import json
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -110,6 +111,20 @@ def url_candidates(address: str) -> list[str]:
     if "://" in address:
         return [url]
     return [f"https://{url.split('://', 1)[1]}", url]
+
+
+def is_insecure(base_url: str) -> bool:
+    """`http://` to another machine: the code, the token and the tunnel travel in clear."""
+    parts = urlsplit(base_url)
+    if parts.scheme != "http":
+        return False
+    host = parts.hostname or ""
+    if host == "localhost":
+        return False
+    try:
+        return not ip_address(host).is_loopback
+    except ValueError:
+        return True
 
 
 def ws_url(base_url: str, path: str) -> str:

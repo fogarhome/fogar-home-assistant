@@ -24,6 +24,7 @@ from .api import (
     async_pair,
     clean_code,
     describe_error,
+    is_insecure,
     url_candidates,
 )
 from .const import (
@@ -148,11 +149,18 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                             title=pairing.gateway_name, data=data
                         )
         return self.async_show_form(
-            step_id="pair",
+            # Over http the step says so: the code and the token would travel in clear.
+            step_id="pair_insecure" if is_insecure(self._url) else "pair",
             data_schema=STEP_PAIR_SCHEMA,
             errors=errors,
-            description_placeholders={"gateway": self._gateway_name, "error": reason},
+            description_placeholders={
+                "gateway": self._gateway_name,
+                "url": self._url,
+                "error": reason,
+            },
         )
+
+    async_step_pair_insecure = async_step_pair
 
     async def async_step_zeroconf(
         self, discovery_info: ZeroconfServiceInfo

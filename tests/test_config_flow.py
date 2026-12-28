@@ -37,7 +37,7 @@ async def test_full_flow(hass: HomeAssistant) -> None:
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {CONF_URL: "mi-servidor"}
         )
-    assert result["step_id"] == "pair"
+    assert result["step_id"] == "pair_insecure"  # http to another machine: the step warns
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"code": "12"}
@@ -114,7 +114,7 @@ async def test_reauth_keeps_ha_user_id(hass: HomeAssistant) -> None:
     )
     entry.add_to_hass(hass)
     result = await entry.start_reauth_flow(hass)
-    assert result["step_id"] == "pair"
+    assert result["step_id"] == "pair_insecure"
     with (
         patch(PAIR, return_value=Pairing("c1", "nuevo", "g", ("homeassistant:bridge",))),
         patch(SETUP, return_value=True),

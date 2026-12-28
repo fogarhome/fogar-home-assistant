@@ -10,7 +10,14 @@
       },
       "pair": {
         "title": "Pair with {gateway}",
-        "description": "Open a pairing code on the gateway (`fogar-gw pair` or the web panel) and type it here.",
+        "description": "Gateway at `{url}`. Open a pairing code on the gateway (`fogar-gw pair` or the web panel) and type it here.",
+        "data": {
+          "code": "Pairing code"
+        }
+      },
+      "pair_insecure": {
+        "title": "Pair with {gateway} without encryption",
+        "description": "Gateway at `{url}`, **over http, without encryption**: the code, the key Home Assistant uses to enter the gateway and Fogar's access to the home will travel in clear over your network, and anyone on it could read them or pose as the gateway. Check that this is the address of your gateway. If the gateway can serve https, close this window and add the integration again with an address that starts with `https://`. To go ahead, open a pairing code on the gateway (`fogar-gw pair` or the web panel) and type it here.",
         "data": {
           "code": "Pairing code"
         }
@@ -61,6 +68,10 @@
     "bridge_taken": {
       "title": "Another Home Assistant is connected to this Fogar gateway",
       "description": "Another Home Assistant is connected to this Fogar gateway. Only one can be: remove the other one, or pair this one again with `fogar-gw pair --type ha` (it replaces the previous one). This integration retries every 5 minutes and connects by itself once the other one is gone."
+    },
+    "insecure_transport": {
+      "title": "Fogar talks to its gateway without encryption",
+      "description": "This Home Assistant reaches the Fogar gateway at `{url}` over http. The key Home Assistant uses to enter the gateway and Fogar's access to the home travel in clear over the network: anyone on it can read them or pose as the gateway. Turn on https on the gateway (for example, `fogar-gw access setup` over Tailscale) and add the integration again with an address that starts with `https://`. Or keep both on a network you trust."
     }
   },
   "services": {

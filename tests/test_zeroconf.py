@@ -47,7 +47,7 @@ async def test_discovered_gateway_only_asks_for_the_code(hass: HomeAssistant) ->
     info.assert_awaited_once()
     assert info.call_args.args[1] == "http://192.168.1.50:8004"
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "pair"
+    assert result["step_id"] == "pair_insecure"
     flow = hass.config_entries.flow.async_get(result["flow_id"])
     assert flow["context"]["title_placeholders"] == {"name": "Fogar Gateway (mi-servidor)"}
     assert flow["context"]["unique_id"] == GW_ID
@@ -178,7 +178,7 @@ async def test_a_second_gateway_can_be_added(hass: HomeAssistant) -> None:
                     data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"}).add_to_hass(hass)
     with patch(INFO, return_value=GOOD):
         result = await _discover(hass, discovery())
-    assert result["step_id"] == "pair"
+    assert result["step_id"] == "pair_insecure"
 
 
 async def test_old_gateway_cannot_be_added_twice_by_url(hass: HomeAssistant) -> None:

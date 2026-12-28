@@ -8,11 +8,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .api import FogarError, async_get_gateway_info
+from .api import FogarError, async_get_gateway_info, is_insecure
 from .bridge import FogarBridge
 from .const import CONF_SCOPES, CONF_TOKEN, CONF_TUNNEL_ENABLED, CONF_URL, DOMAIN, LEGACY_CONF_CLIENT_KEY
 from .ha_user import async_get_access_token, async_remove_user
@@ -51,6 +52,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> boo
         _auth_failed,
         lambda: async_get_access_token(hass, entry),
     )
+    if is_insecure(entry.data[CONF_URL]):
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            _insecure_issue_id(entry),
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="insecure_transport",
+            translation_placeholders={"url": entry.data[CONF_URL]},
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, _insecure_issue_id(entry))
     bridge.tunnel_enabled = entry.options.get(CONF_TUNNEL_ENABLED, True)
     bridge.home = FogarHome(hass, entry)
     entry.runtime_data = bridge
@@ -62,6 +75,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> boo
             hass, _async_backfill_unique_id(hass, entry), "fogar_unique_id"
         )
     return True
+
+
+def _insecure_issue_id(entry: ConfigEntry) -> str:
+    return f"insecure_transport_{entry.entry_id}"
 
 
 async def _async_backfill_unique_id(hass: HomeAssistant, entry: FogarConfigEntry) -> None:
@@ -80,6 +97,8 @@ async def _async_backfill_unique_id(hass: HomeAssistant, entry: FogarConfigEntry
 
 async def async_unload_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bool:
     """Close the bridge and the event stream."""
+    # The setup raises it again if the address is still http.
+    ir.async_delete_issue(hass, DOMAIN, _insecure_issue_id(entry))
     await entry.runtime_data.home.stop()
     await entry.runtime_data.stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
@@ -87,6 +106,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> bo
 
 async def async_remove_entry(hass: HomeAssistant, entry: FogarConfigEntry) -> None:
     """Removing the integration deletes the "Fogar" user and, with it, its tokens."""
+    ir.async_delete_issue(hass, DOMAIN, _insecure_issue_id(entry))
     await async_remove_user(hass, entry)
 
 
