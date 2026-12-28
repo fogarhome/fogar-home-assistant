@@ -149,6 +149,8 @@ class FogarBridge:
                 await self._task
             except asyncio.CancelledError:
                 pass
+            except Exception as err:  # noqa: BLE001 - a failed bridge must still unload
+                _LOGGER.error("The bridge ended with an error: %s", type(err).__name__)
             self._task = None
         if self._ws and not self._ws.closed:
             await self._ws.close()
@@ -255,7 +257,7 @@ class FogarBridge:
             if msg.type is aiohttp.WSMsgType.TEXT:
                 try:
                     data = json.loads(msg.data)
-                except ValueError:
+                except (ValueError, RecursionError):  # RecursionError: nested too deep
                     _LOGGER.debug("Non-JSON message from the gateway, ignored")
                     continue
                 await self._handle(ws, data)
