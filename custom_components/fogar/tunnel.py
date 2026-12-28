@@ -309,21 +309,33 @@ class HaTunnel:
         return "unavailable"
 
     async def _forward(self, data: str) -> None:
-        """A message from HA to the gateway, whole or split by characters."""
-        payload = json.loads(data)
-        if not isinstance(payload, dict):
+        """A message from HA to the gateway, whole or split by characters.
+
+        HA's text is wrapped as is, without parsing it and serialising it again: HA writes one
+        JSON object per frame (orjson; arrays only with `coalesce_messages`, which this
+        connection never asks for), so the payload reaches the gateway untouched and the
+        event loop is not spent on it (a `get_states` of thousands of entities, and every
+        `state_changed` of a burst).
+        """
+        if not (data.startswith("{") and data.endswith("}")):
             _LOGGER.debug("Tunnel: message from HA is not an object, ignored")
             return
-        text = json.dumps({"type": "ha_ws", "payload": payload}, ensure_ascii=False)
-        _LOGGER.debug(
-            "Tunnel HA → gateway: type=%s id=%s len=%d",
-            _type(payload),
-            payload.get("id"),
-            len(text),
-        )
+        text = '{"type":"ha_ws","payload":' + data + "}"
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            try:
+                payload = json.loads(data)
+            except ValueError:
+                payload = {}
+            _LOGGER.debug(
+                "Tunnel HA → gateway: type=%s id=%s len=%d",
+                _type(payload),
+                payload.get("id"),
+                len(text),
+            )
         assert self._send is not None
         async with self._send_lock:
-            if len(text.encode()) <= MAX_FRAME_BYTES:
+            # Up to 4 bytes per character: short texts need no encoding to know they fit.
+            if len(text) <= MAX_FRAME_BYTES // 4 or len(text.encode()) <= MAX_FRAME_BYTES:
                 await self._send(text)
             else:
                 for start in range(0, len(text), PART_CHARS):

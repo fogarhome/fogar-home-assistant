@@ -379,3 +379,28 @@ async def test_ready_while_disabled_says_disabled_again(
     await gateway.ws.close(code=1012)
     assert await _next(gateway) == {"type": "ha_ws_closed", "reason": "disabled"}
     assert ha.connections == 0
+
+
+async def test_ha_text_is_wrapped_verbatim(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """HA's text reaches the gateway as is inside `payload`; an array is dropped; DEBUG logs no content."""
+    caplog.set_level(logging.DEBUG, logger=tunnel_module.__name__)
+    sent: list[str] = []
+
+    async def send(text: str) -> None:
+        sent.append(text)
+
+    async def no_token() -> str:
+        return ""
+
+    tunnel = tunnel_module.HaTunnel(hass, no_token, lambda: None)
+    tunnel._send = send
+    data = '{"id":7,"type":"result","success":true,"result":{"name":"Salón 🛋"}}'
+    await tunnel._forward(data)
+    await tunnel._forward('[{"id":8,"type":"result"}]')
+    assert sent == ['{"type":"ha_ws","payload":' + data + "}"]
+    assert json.loads(sent[0])["payload"]["result"] == {"name": "Salón 🛋"}
+    assert tunnel.messages == 1
+    assert "type=result id=7" in caplog.text
+    assert "Salón" not in caplog.text
