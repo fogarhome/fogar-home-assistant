@@ -18,6 +18,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import FogarConfigEntry
 from .const import CONF_GATEWAY_NAME, CONF_TOKEN, CONF_URL, DOMAIN
+from .ha_user import async_may_control
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ _PAIR_AGAIN = (
     "Fogar does not recognise Home Assistant: it has to be paired again.",
 )
 _UNREACHABLE = ("No se pudo alcanzar el gateway de Fogar.", "Could not reach the Fogar gateway.")
+_NOT_ALLOWED = ("No tienes permiso para pedirle cosas a Fogar.", "You are not allowed to ask Fogar for things.")
 
 
 class _StreamError(Exception):
@@ -111,7 +113,11 @@ class FogarConversationEntity(
         user_input: conversation.ConversationInput,
         chat_log: conversation.ChatLog,
     ) -> conversation.ConversationResult:
-        error = await self._ask(user_input.text, chat_log)
+        if await async_may_control(self.hass, user_input.context.user_id):
+            error = await self._ask(user_input.text, chat_log)
+        else:
+            _LOGGER.warning("Fogar: sentence from a user without control permission, not sent")
+            error = _NOT_ALLOWED
         if error is not None:
             es, en = error
             response = intent.IntentResponse(language=user_input.language)

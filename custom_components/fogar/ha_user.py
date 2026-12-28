@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from homeassistant.auth.const import GROUP_ID_ADMIN
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -55,6 +56,18 @@ async def async_remove_user(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if user := await hass.auth.async_get_user(user_id):
             await hass.auth.async_remove_user(user)
             _LOGGER.info('System user "%s" deleted', USER_NAME)
+
+
+async def async_may_control(hass: HomeAssistant, user_id: str | None) -> bool:
+    """Whether a request from this HA user may make Fogar act: it needs control of every entity.
+
+    Fogar acts as the "Fogar" administrator, so a user with less (read-only) does not get
+    through. Without a user (a satellite, an automation) it is not a person's permission: yes.
+    """
+    if user_id is None:
+        return True
+    user = await hass.auth.async_get_user(user_id)
+    return user is not None and user.permissions.access_all_entities(POLICY_CONTROL)
 
 
 async def async_user_info(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
