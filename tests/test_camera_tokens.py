@@ -3,6 +3,7 @@
 import json
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.json import json_dumps
 
 from custom_components.fogar.tunnel import HaTunnel
 
@@ -31,7 +32,8 @@ PERSON = {
 }
 
 
-async def _forward(hass: HomeAssistant, payload: dict) -> str:
+async def _forward(hass: HomeAssistant, payload: dict, command: dict) -> str:
+    """What the gateway gets for HA's `payload`, answering `command` (as HA writes it: orjson)."""
     sent: list[str] = []
 
     async def send(text: str) -> None:
@@ -39,12 +41,17 @@ async def _forward(hass: HomeAssistant, payload: dict) -> str:
 
     tunnel = HaTunnel(hass, lambda: None, lambda: None)
     tunnel._send = send
-    await tunnel._forward(json.dumps(payload))
+    tunnel._expect({**command, "id": payload["id"]})
+    await tunnel._forward(json_dumps(payload))
     return "".join(sent)
 
 
+GET_STATES = {"type": "get_states"}
+SUBSCRIBE = {"type": "subscribe_events", "event_type": "state_changed"}
+
+
 async def test_get_states_without_tokens(hass: HomeAssistant) -> None:
-    out = await _forward(hass, {"id": 3, "type": "result", "success": True, "result": [CAMERA, PERSON, PLAYER]})
+    out = await _forward(hass, {"id": 3, "type": "result", "success": True, "result": [CAMERA, PERSON, PLAYER]}, GET_STATES)
     assert "tok-camara" not in out and "tok-player" not in out
     states = json.loads(out)["payload"]["result"]
     assert states[0]["attributes"] == {"friendly_name": "Portal"}
@@ -60,7 +67,7 @@ async def test_state_changed_without_tokens(hass: HomeAssistant) -> None:
             "data": {"entity_id": "camera.portal", "old_state": CAMERA, "new_state": CAMERA},
         },
     }
-    out = await _forward(hass, event)
+    out = await _forward(hass, event, SUBSCRIBE)
     assert "tok-camara" not in out
     assert json.loads(out)["payload"]["event"]["data"]["new_state"]["attributes"] == {
         "friendly_name": "Portal"

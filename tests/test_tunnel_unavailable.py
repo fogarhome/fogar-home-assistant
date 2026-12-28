@@ -38,3 +38,4 @@ async def test_command_without_internal_connection_gets_unavailable(hass: HomeAs
         {"type": "ha_ws", "payload": {"id": 3, "type": "result", "success": False,
                                       "error": {"code": "unavailable", "message": "The Home Assistant tunnel is not open"}}}
     ]
+    assert tunnel._pending == {}  # nothing left waiting for an answer that will never come
