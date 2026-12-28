@@ -70,7 +70,7 @@ You can add more than one gateway: each one is a separate entry with its own dev
 
 Only one Home Assistant can hold a gateway's bridge at a time. If another one is connected, Home Assistant shows a repair issue and retries every 5 minutes, getting in on its own once the other one is gone.
 
-If the gateway's IP address changes, Home Assistant does **not** update it by itself: the mDNS announcement is not authenticated, and if it could change the stored address, anyone on your network could walk off with the integration's credential. To change it, add the integration again and type the new address: the gateway is recognised by its `gateway_id` and the existing entry's address is updated, without pairing again. With a gateway older than 5.2, delete the entry and add it again. Better still, give the gateway a fixed IP address.
+If the gateway's IP address changes, Home Assistant does **not** update it by itself: the mDNS announcement is not authenticated, and if it could change the stored address, anyone on your network could walk off with the integration's credential. To change it, add the integration again, type the new address and a new pairing code: the gateway is recognised by its `gateway_id` and the existing entry's address is updated. The code is asked for so that the stored credential never goes to whatever answers at the new address. With a gateway older than 5.2, delete the entry and add it again. Better still, give the gateway a fixed IP address.
 
 `fogar.announce` sends each device's announcement through the gateway it belongs to.
 

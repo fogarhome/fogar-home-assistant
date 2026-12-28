@@ -157,8 +157,8 @@ async def test_discovery_never_changes_the_saved_url(hass: HomeAssistant) -> Non
     info.assert_not_called()
 
 
-async def test_manual_flow_updates_the_url_of_a_configured_gateway(hass: HomeAssistant) -> None:
-    """In the manual flow the user types the URL: it is updated."""
+async def test_manual_flow_moves_a_configured_gateway_only_with_a_code(hass: HomeAssistant) -> None:
+    """In the manual flow the user types the URL: it is updated, but only after a new pairing."""
     entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
                             data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"})
     entry.add_to_hass(hass)
@@ -169,8 +169,49 @@ async def test_manual_flow_updates_the_url_of_a_configured_gateway(hass: HomeAss
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {CONF_URL: "http://192.168.1.50:8004"}
         )
-    assert result["reason"] == "already_configured"
+    assert result["step_id"] in ("pair", "pair_insecure")
+    assert entry.data[CONF_URL] == "http://192.168.1.60:8004"  # nothing moves before the code
+    assert entry.data[CONF_TOKEN] == "t"
+    with (
+        patch(PAIR, return_value=Pairing("c2", "nuevo", "casa", ("homeassistant:bridge",))),
+        patch(SETUP, return_value=True),
+    ):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"code": "123456"})
+    assert result["reason"] == "address_updated"
     assert entry.data[CONF_URL] == "http://192.168.1.50:8004"
+    assert entry.data[CONF_TOKEN] == "nuevo"
+
+
+async def test_entry_deleted_while_moving_is_added_again(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
+                            data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, return_value=GOOD):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "http://192.168.1.50:8004"}
+        )
+    await hass.config_entries.async_remove(entry.entry_id)
+    with patch(PAIR, return_value=PAIRING), patch(SETUP, return_value=True):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"code": "123456"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_URL] == "http://192.168.1.50:8004"
+
+
+async def test_manual_flow_same_address_is_already_configured(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
+                            data={CONF_URL: "http://192.168.1.60:8004", CONF_TOKEN: "t"})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, return_value=GOOD):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "http://192.168.1.60:8004"}
+        )
+    assert result["reason"] == "already_configured"
 
 
 async def test_a_second_gateway_can_be_added(hass: HomeAssistant) -> None:
@@ -193,3 +234,31 @@ async def test_old_gateway_cannot_be_added_twice_by_url(hass: HomeAssistant) -> 
         )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+
+
+async def test_https_gateway_does_not_move_to_http(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID,
+                            data={CONF_URL: "https://gw.example.ts.net:8004", CONF_TOKEN: "t"})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, return_value=GOOD):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "http://192.168.1.50:8004"}
+        )
+    assert result["errors"] == {"base": "https_required"}
+    assert entry.data[CONF_URL] == "https://gw.example.ts.net:8004"
+
+
+async def test_ignored_gateway_can_be_added_by_hand(hass: HomeAssistant) -> None:
+    MockConfigEntry(domain=DOMAIN, version=2, unique_id=GW_ID, source=config_entries.SOURCE_IGNORE,
+                    data={}).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(INFO, return_value=GOOD):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: "http://192.168.1.50:8004"}
+        )
+    assert result["step_id"] in ("pair", "pair_insecure")
