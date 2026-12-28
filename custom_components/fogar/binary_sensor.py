@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
@@ -19,6 +21,13 @@ from homeassistant.helpers.update_coordinator import (
 from . import FogarConfigEntry
 from .const import CONF_GATEWAY_NAME, DOMAIN
 
+_LOGGER = logging.getLogger(__name__)
+
+# Devices of one gateway shown in HA, and the length of their id and texts: the gateway cannot
+# fill HA's registry.
+MAX_DEVICES = 200
+MAX_NAME = 100
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -35,10 +44,15 @@ async def async_setup_entry(
         """New devices appear without reloading the integration."""
         # shortcut: devices that disappear become "unavailable"; they are not removed from the registry.
         data = coordinator.data or {}
-        new = [d for d in data if d not in known]
+        new = [d for d in data if d not in known and len(d) <= MAX_NAME]
+        if len(known) + len(new) > MAX_DEVICES:
+            _LOGGER.warning("The gateway lists more than %s devices: the rest are not added", MAX_DEVICES)
+            new = new[: MAX_DEVICES - len(known)]
         known.update(new)
         # The connection sensor only if the gateway provides `connected` (5.2, §18).
-        new_connected = [d for d, v in data.items() if "connected" in v and d not in known_connected]
+        new_connected = [
+            d for d, v in data.items() if "connected" in v and d in known and d not in known_connected
+        ]
         known_connected.update(new_connected)
         entities: list[BinarySensorEntity] = [
             FogarDeviceSensor(coordinator, entry.entry_id, d) for d in new
@@ -106,9 +120,9 @@ class FogarDeviceSensor(CoordinatorEntity[DataUpdateCoordinator[dict]], BinarySe
         device = coordinator.data[device_id]
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, device_id)},
-            name=device.get("name") or device_id,
+            name=str(device.get("name") or device_id)[:MAX_NAME],
             manufacturer="Fogar",
-            model=device.get("client_type"),
+            model=str(device["client_type"])[:MAX_NAME] if device.get("client_type") else None,
             via_device=(DOMAIN, entry_id),
         )
 
