@@ -23,7 +23,8 @@
       "code_format": "El código tiene 6 cifras.",
       "invalid_code": "Código inválido, caducado o ya usado. Si estás seguro de que era correcto, abre otro.",
       "gateway_too_old": "El gateway es anterior a Fogar 5.0. Actualízalo y vuelve a intentarlo.",
-      "missing_bridge_scope": "El código no da permiso para el puente. Ábrelo con `fogar-gw pair --type ha` e inténtalo de nuevo."
+      "missing_bridge_scope": "El código no da permiso para el puente. Ábrelo con `fogar-gw pair --type ha` e inténtalo de nuevo.",
+      "tls_error": "La dirección respondió con un certificado que no es válido ({error}). Fogar no la ha probado sin cifrar. Revisa la dirección y el certificado del gateway."
     },
     "abort": {
       "reauth_successful": "Emparejado de nuevo.",

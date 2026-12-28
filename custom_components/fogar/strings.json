@@ -23,7 +23,8 @@
       "code_format": "The code has 6 digits.",
       "invalid_code": "Invalid, expired or already used code. If you are sure it was right, open a new one.",
       "gateway_too_old": "The gateway is older than Fogar 5.0. Update the gateway and try again.",
-      "missing_bridge_scope": "The code does not grant the bridge permission. Open it with `fogar-gw pair --type ha` and try again."
+      "missing_bridge_scope": "The code does not grant the bridge permission. Open it with `fogar-gw pair --type ha` and try again.",
+      "tls_error": "The address answered with a certificate that is not valid ({error}). Fogar did not try it without encryption. Check the address and the gateway's certificate."
     },
     "abort": {
       "reauth_successful": "Paired again.",

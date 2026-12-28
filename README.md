@@ -47,7 +47,7 @@ gh attestation verify fogar.zip -R fogarhome/fogar-home-assistant --signer-repo 
 ## Pairing
 
 1. If the gateway is on your network, it shows up under *Settings → Devices & services → Discovered*: select *Configure* and go to step 3. A gateway running in Docker only announces itself with `MDNS_ANNOUNCE=on` and host networking; otherwise use step 2.
-2. Otherwise, go to *Add integration → Fogar* and type the gateway address: `host`, `host:port` or `https://…`. Without a scheme, the integration tries `https://` first and then `http://`, on port 8004 by default.
+2. Otherwise, go to *Add integration → Fogar* and type the gateway address: `host`, `host:port` or `https://…`. Without a scheme, the integration tries `https://` first and then `http://`, on port 8004 by default. If the `https://` address answers with a certificate that is not valid, pairing stops there instead of trying `http://`: check the address, or type `http://` yourself if the gateway really has no encryption.
 3. On the gateway, open a pairing code with `fogar-gw pair --type ha` (or from the web panel) and type it in Home Assistant.
 
 `fogar-gw pair --type ha` proposes the permissions the integration needs: `conversations:read`, `conversations:write`, `home:read`, `homeassistant:bridge` and `home:announce`. `home:announce` is optional: without it, everything works except `fogar.announce`. It never asks for `home:control`: it only carries traffic, and control is decided by the gateway.

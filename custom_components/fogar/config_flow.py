@@ -8,6 +8,7 @@ from typing import Any
 
 from urllib.parse import urlsplit
 
+import aiohttp
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
@@ -72,6 +73,11 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                         )
                         reasons.append(f"{url}: {describe_error(err)}")
                         _LOGGER.warning("Fogar setup: %s → %s", url, describe_error(err))
+                        if isinstance(err.__cause__, aiohttp.ClientConnectorCertificateError):
+                            # Something answered with TLS and a certificate that is not valid:
+                            # never retry the same address without encryption.
+                            errors["base"] = "tls_error"
+                            break
                     else:
                         errors = {}
                         break
