@@ -249,15 +249,17 @@ class HaTunnel:
 
         Used by the bridge when it goes down and by the switch, which then sends `ha_ws_closed` `disabled`.
         """
-        if self._task:
-            self._task.cancel()
+        task = self._task
+        if task:
+            task.cancel()
             try:
-                await self._task
+                await task
             except asyncio.CancelledError:
                 pass
             except Exception as err:  # noqa: BLE001 - a tunnel failure does not bring down the bridge
                 _LOGGER.error("The tunnel ended with an error: %s", type(err).__name__)
-            self._task = None
+            if self._task is task:  # a tunnel started meanwhile is not forgotten: it can still be cut
+                self._task = None
         self._set_state(TUNNEL_CLOSED)
 
     async def to_ha(self, payload: dict[str, Any]) -> None:
