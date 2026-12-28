@@ -39,7 +39,7 @@ from .const import (
     REPLACED_RETRY_S,
     SIGNAL_CONNECTION_CHANGED,
 )
-from .tunnel import TUNNEL_CLOSED, HaTunnel
+from .tunnel import MAX_FRAME_BYTES, TUNNEL_CLOSED, HaTunnel
 
 if TYPE_CHECKING:
     from .home import FogarHome
@@ -169,7 +169,8 @@ class FogarBridge:
             close_code: int | None = None
             try:
                 async with session.ws_connect(
-                    self._url, heartbeat=HEARTBEAT_S, max_msg_size=0
+                    # The gateway's frames are under 1 MiB (§17): anything far bigger is not read.
+                    self._url, heartbeat=HEARTBEAT_S, max_msg_size=2 * MAX_FRAME_BYTES
                 ) as ws:
                     self._ws = ws
                     await ws.send_str(json.dumps(self._handshake()))

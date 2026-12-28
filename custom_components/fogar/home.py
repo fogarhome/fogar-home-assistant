@@ -26,7 +26,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import REQUEST_TIMEOUT
+from .api import MAX_BODY_BYTES, REQUEST_TIMEOUT, read_json
 from .const import BACKOFF_INITIAL, BACKOFF_MAX, CONF_CLIENT_ID, CONF_TOKEN, CONF_URL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -92,8 +92,8 @@ class FogarHome:
             ) as resp:
                 if resp.status != 200:
                     raise UpdateFailed(f"GET {DEVICES_PATH}: {resp.status}")
-                data = await resp.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+                data = await read_json(resp)
+        except (aiohttp.ClientError, TimeoutError, ValueError, RecursionError) as err:
             raise UpdateFailed(f"GET {DEVICES_PATH}: {type(err).__name__}") from err
         if not isinstance(data, list):
             raise UpdateFailed(f"GET {DEVICES_PATH}: unexpected response")
@@ -117,8 +117,8 @@ class FogarHome:
                 if resp.status == 202:
                     return
                 try:
-                    body = await resp.json(content_type=None)
-                except ValueError:
+                    body = await read_json(resp)
+                except (ValueError, RecursionError):
                     body = None
                 status = resp.status
         except (aiohttp.ClientError, TimeoutError) as err:

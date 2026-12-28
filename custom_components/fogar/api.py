@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -11,6 +12,19 @@ import aiohttp
 from .const import CLIENT_TYPE, DEFAULT_PORT, PAIR_PATH, REQUESTED_SCOPES, WELL_KNOWN_PATH
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=5)
+# A JSON answer from the gateway is never this big: past it, it is not read.
+MAX_BODY_BYTES = 2 * 1024 * 1024
+
+
+async def read_json(resp: aiohttp.ClientResponse) -> Any:
+    """The JSON body, read up to `MAX_BODY_BYTES`. `ValueError` if bigger or not JSON."""
+    body = bytearray()
+    # `content.read(n)` returns whatever is buffered, not n bytes: read up to the end.
+    async for chunk in resp.content.iter_chunked(64 * 1024):
+        body += chunk
+        if len(body) > MAX_BODY_BYTES:
+            raise ValueError("response too large")
+    return json.loads(body)
 
 
 class FogarError(Exception):
@@ -114,10 +128,10 @@ async def async_get_gateway_info(
         ) as resp:
             if resp.status != 200:
                 raise NotAFogarGateway(f"HTTP {resp.status} on {WELL_KNOWN_PATH}")
-            data: Any = await resp.json(content_type=None)
+            data: Any = await read_json(resp)
     except (aiohttp.ClientError, TimeoutError) as err:
         raise CannotConnect from err
-    except ValueError as err:
+    except (ValueError, RecursionError) as err:
         raise NotAFogarGateway(f"non-JSON response on {WELL_KNOWN_PATH}") from err
     if not isinstance(data, dict) or data.get("service") != "fogar-gateway":
         raise NotAFogarGateway(f"{WELL_KNOWN_PATH} does not say service=fogar-gateway")
@@ -149,9 +163,11 @@ async def async_pair(
                 raise InvalidCode
             if resp.status != 201:
                 raise CannotConnect(f"unexpected status {resp.status}")
-            data: Any = await resp.json(content_type=None)
+            data: Any = await read_json(resp)
     except (aiohttp.ClientError, TimeoutError) as err:
         raise CannotConnect from err
+    except (ValueError, RecursionError) as err:
+        raise CannotConnect("malformed pairing response") from err
     if not isinstance(data, dict):
         raise CannotConnect("malformed pairing response")
     token = data.get("token")

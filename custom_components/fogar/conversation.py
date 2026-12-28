@@ -17,6 +17,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import FogarConfigEntry
+from .api import read_json
 from .const import CONF_GATEWAY_NAME, CONF_TOKEN, CONF_URL, DOMAIN
 from .ha_user import async_may_control
 
@@ -28,6 +29,8 @@ CHAT_PATH = "/v1/chat/completions"
 # reset by every chunk) sits above that and never cuts a live stream. `total` is only the
 # ceiling for a gateway that trickles forever: it must not cut a normal long answer.
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=900, sock_read=300)
+# Characters of one answer: far above anything Assist says; past it, the answer is an error.
+MAX_ANSWER_CHARS = 100_000
 
 # Short messages (es, en) for the gateway's stable error codes (§13/§17 of client-protocol.md).
 _TIMEOUT = ("Fogar tardó demasiado en responder.", "Fogar took too long to answer.")
@@ -141,6 +144,7 @@ class FogarConversationEntity(
         """
         yield {"role": "assistant"}
         spoke = False
+        said = 0
         async for raw in resp.content:
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
@@ -168,6 +172,10 @@ class FogarConversationEntity(
                 raise _StreamError(_INTERNAL)
             if isinstance(content, str) and content:
                 spoke = True
+                said += len(content)
+                if said > MAX_ANSWER_CHARS:
+                    _LOGGER.warning("Fogar: /v1 answer too long, cut")
+                    raise _StreamError(_INTERNAL)
                 yield {"content": content}
         # EOF without `[DONE]`: the answer is truncated, like a network cut.
         _LOGGER.warning("Fogar: /v1 stream closed before finishing")
@@ -201,8 +209,8 @@ class FogarConversationEntity(
                         pass
                     return None
                 try:
-                    body = await resp.json(content_type=None)
-                except (aiohttp.ContentTypeError, ValueError):
+                    body = await read_json(resp)
+                except (ValueError, RecursionError):
                     body = None
         except _StreamError as err:
             return err.message
@@ -216,7 +224,7 @@ class FogarConversationEntity(
                 content = body["choices"][0]["message"]["content"]
             except (KeyError, IndexError, TypeError):
                 content = None
-            if not isinstance(content, str):
+            if not isinstance(content, str) or len(content) > MAX_ANSWER_CHARS:
                 _LOGGER.warning("Fogar: /v1 answer with unexpected format")
                 return _INTERNAL
             chat_log.async_add_assistant_content_without_tools(
