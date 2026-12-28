@@ -310,12 +310,14 @@ class HaTunnel:
             len(text),
         )
         if ws is None or ws.closed:
-            _LOGGER.debug("Tunnel closed: command dropped")
+            _LOGGER.debug("Tunnel closed: command not sent")
+            await self.unavailable(payload)
             return
         try:
             await ws.send_str(text)
         except (aiohttp.ClientError, ConnectionError) as err:
             _LOGGER.debug("Could not send the command to HA: %s", type(err).__name__)
+            await self.unavailable(payload)
             return
         self.messages += 1
 
@@ -327,21 +329,38 @@ class HaTunnel:
         _LOGGER.warning(
             "Tunnel: command not allowed from the gateway (type=%.64r)", _type(payload)
         )
+        await self._fail(payload, "not_allowed", "Command not allowed by the Fogar integration")
+
+    async def unavailable(
+        self, payload: dict[str, Any], send: Callable[[str], Awaitable[None]] | None = None
+    ) -> None:
+        """A command that did not reach HA (tunnel cut or closed): the gateway knows at once.
+
+        It was never sent, so the gateway may tell the person it was not done. `send`: the
+        bridge's, when the tunnel never started (switch off since startup).
+        """
+        await self._fail(payload, "unavailable", "The Home Assistant tunnel is not open", send)
+
+    async def _fail(
+        self,
+        payload: dict[str, Any],
+        code: str,
+        message: str,
+        send: Callable[[str], Awaitable[None]] | None = None,
+    ) -> None:
+        send = send or self._send
         msg_id = payload.get("id")
-        if self._send is None or not isinstance(msg_id, int) or isinstance(msg_id, bool):
+        if send is None or not isinstance(msg_id, int) or isinstance(msg_id, bool):
             return
         reply = {
             "id": msg_id,
             "type": "result",
             "success": False,
-            "error": {
-                "code": "not_allowed",
-                "message": "Command not allowed by the Fogar integration",
-            },
+            "error": {"code": code, "message": message},
         }
         try:
             async with self._send_lock:
-                await self._send_json({"type": "ha_ws", "payload": reply})
+                await send(json.dumps({"type": "ha_ws", "payload": reply}, ensure_ascii=False))
         except (aiohttp.ClientError, ConnectionError) as err:
             _LOGGER.debug("Could not reply to the gateway: %s", type(err).__name__)
 

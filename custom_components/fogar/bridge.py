@@ -289,6 +289,8 @@ class FogarBridge:
         elif kind == "ha_ws" and self._tunnel and isinstance(data.get("payload"), dict):
             if self.tunnel_enabled:  # cut: nothing reaches HA, whatever the tunnel task is doing
                 await self._tunnel.to_ha(data["payload"])
+            else:
+                await self._tunnel.unavailable(data["payload"], ws.send_str)
         else:
             # I4: the Fogar → HA channel comes in here.
             _LOGGER.debug("Unhandled message from the gateway: %s", kind)
