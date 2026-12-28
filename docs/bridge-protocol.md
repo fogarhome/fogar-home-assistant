@@ -18,7 +18,7 @@
 - **One connection per gateway.** If another connection from the same device connects, the previous one gets 4201; if a live bridge from another `ha` device already exists, the newcomer gets 4201 (the gateway never kicks out the live one).
 - **The tunnel does not reimplement the HA API:** the gateway speaks HA's native WebSocket protocol through the integration, as if it were connected directly.
 - **No HA token leaves HA:** not to the gateway, not to the logs, not to diagnostics.
-- **The integration decides nothing about control.** Which actions exist, who may run them and what needs confirmation is decided by the gateway (closed catalogue and policy, I3). The integration forwards and, at most, cuts.
+- **The integration decides little about control.** Which actions exist, who may run them and what needs confirmation is decided by the gateway (closed catalogue and policy, I3). The integration forwards, cuts, and sets a floor of its own: a command acts on one entity exposed to Assist, with only its action's parameters (Sito's decision, 2026-12-28).
 
 ## 1. Setup (HTTP)
 
@@ -77,7 +77,7 @@ After `ready`, the integration opens a connection to **its own** HA's WebSocket 
 
 - **Never forward** `auth_required`, `auth` or `auth_ok`.
 - **Nothing of our own goes over the tunnel connection:** no `ping`, no subscriptions, no `supported_features`. No `coalesce_messages`: the gateway expects one HA message per `payload`. If the integration needs the API for something else, it opens another connection.
-- **Allowlist (gateway → HA):** `unsubscribe_events`, `get_states`, `config/{floor,area,device,entity,label}_registry/list`, `config/entity_registry/get_entries` (read-only, the entity aliases), `homeassistant/expose_entity/list`; `subscribe_events` only with `event_type` `state_changed` or `{floor,area,device,entity,label}_registry_updated`; `call_service` only with the domain/service pairs from the gateway's action catalogue (`ALLOWED_SERVICES` in `tunnel.py`). Only the `type` is logged, at WARNING. The content of `service_data` and `target` is not validated here: that is the gateway's job.
+- **Allowlist (gateway → HA):** `unsubscribe_events`, `get_states`, `config/{floor,area,device,entity,label}_registry/list`, `config/entity_registry/get_entries` (read-only, the entity aliases), `homeassistant/expose_entity/list`; `subscribe_events` only with `event_type` `state_changed` or `{floor,area,device,entity,label}_registry_updated`; `call_service` only with the domain/service pairs from the gateway's action catalogue (`SERVICE_PARAMS` in `tunnel.py`), with `target` exactly `{"entity_id": <one entity of that domain, exposed to Assist>}` and in `service_data` only that action's parameters (never `code`, `variables` or any `*_id`). The integration rebuilds the command from those keys before sending it to HA. Anything else gets `not_allowed`. Only the `type` is logged, at WARNING. Ranges and values are still the gateway's job.
 - **The `id`s belong to the gateway** and start at 1 after each `ha_ws_opened`.
 - **Drops:** after `ha_ws_closed`, retry with backoff from 1 s to 60 s and, when back, send another `ha_ws_opened`. If the bridge to the gateway drops, the internal connection is closed and reopened when the bridge comes back.
 - **Hygiene:** tunnel content never goes to the log above DEBUG, and at DEBUG only the type, `id` and length. Diagnostics say whether the tunnel is open and how many messages went through, never what they were.

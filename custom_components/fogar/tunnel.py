@@ -7,8 +7,9 @@ tunnel, authenticates as the "Fogar" user and forwards messages in both directio
 
 From the gateway to HA only the command types the gateway uses get through (`ALLOWED_*`):
 "Fogar" is an administrator in HA, so a compromised gateway or a stolen `ha` token must not be
-able to send anything else. Anything else is answered as a failed command (`not_allowed`)
-without reaching HA.
+able to send anything else. A `call_service` acts on one entity exposed to Assist, with only
+its service's parameters (`SERVICE_PARAMS`), and is rebuilt before it goes to HA. Anything
+else is answered as a failed command (`not_allowed`) without reaching HA.
 
 Everything the tunnel sends to the gateway goes out holding `_send_lock` (the `_run` task, or
 the `not_allowed` reply): the `ha_ws_part` pieces of one message never interleave with another.
@@ -26,7 +27,8 @@ from typing import Any
 
 import aiohttp
 
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.components.homeassistant.exposed_entities import async_should_expose
+from homeassistant.core import HomeAssistant, callback, valid_entity_id
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import BACKOFF_INITIAL, BACKOFF_MAX
@@ -72,44 +74,65 @@ ALLOWED_EVENTS = frozenset(
         "label_registry_updated",
     }
 )
-_ONOFF = ("turn_on", "turn_off", "toggle")
-# `call_service`: domain → services from the CATALOG in the gateway's actions.py.
-ALLOWED_SERVICES: dict[str, frozenset[str]] = {
-    domain: frozenset(services)
+_ONOFF = {"turn_on": (), "turn_off": (), "toggle": ()}
+# `call_service`: domain → service → the `service_data` keys it may carry. A copy of the
+# `CATALOG` in the gateway's actions.py (its `params`). Nothing else gets through: no `code`
+# (alarm, lock), no `variables` (scripts) and no targeting keys (`entity_id`, `area_id`...).
+SERVICE_PARAMS: dict[str, dict[str, frozenset[str]]] = {
+    domain: {service: frozenset(params) for service, params in services.items()}
     for domain, services in {
-        "light": _ONOFF,
+        "light": {
+            "turn_on": ("brightness_pct", "color_temp_kelvin", "rgb_color"),
+            "turn_off": (),
+            "toggle": (),
+        },
         "switch": _ONOFF,
         "input_boolean": _ONOFF,
-        "fan": (*_ONOFF, "set_percentage"),
-        "cover": ("open_cover", "close_cover", "stop_cover", "set_cover_position"),
-        "climate": ("set_temperature", "set_hvac_mode", "turn_on", "turn_off"),
-        "media_player": (
-            "media_play",
-            "media_pause",
-            "media_stop",
-            "media_next_track",
-            "media_previous_track",
-            "volume_set",
-            "volume_mute",
-            "turn_on",
-            "turn_off",
-        ),
-        "scene": ("turn_on",),
-        "script": ("turn_on",),
-        "button": ("press",),
-        "input_button": ("press",),
-        "lock": ("lock", "unlock", "open"),
-        "alarm_control_panel": (
-            "alarm_arm_home",
-            "alarm_arm_away",
-            "alarm_arm_night",
-            "alarm_disarm",
-        ),
-        "valve": ("close_valve", "open_valve", "set_valve_position"),
-        "siren": ("turn_on", "turn_off"),
-        "vacuum": ("start", "pause", "stop", "return_to_base"),
+        "fan": {**_ONOFF, "set_percentage": ("percentage",)},
+        "cover": {
+            "open_cover": (),
+            "close_cover": (),
+            "stop_cover": (),
+            "set_cover_position": ("position",),
+        },
+        "climate": {
+            "set_temperature": ("temperature",),
+            "set_hvac_mode": ("hvac_mode",),
+            "turn_on": (),
+            "turn_off": (),
+        },
+        "media_player": {
+            "media_play": (),
+            "media_pause": (),
+            "media_stop": (),
+            "media_next_track": (),
+            "media_previous_track": (),
+            "volume_set": ("volume_level",),
+            "volume_mute": ("is_volume_muted",),
+            "turn_on": (),
+            "turn_off": (),
+        },
+        "scene": {"turn_on": ()},
+        "script": {"turn_on": ()},
+        "button": {"press": ()},
+        "input_button": {"press": ()},
+        "lock": {"lock": (), "unlock": (), "open": ()},
+        "alarm_control_panel": {
+            "alarm_arm_home": (),
+            "alarm_arm_away": (),
+            "alarm_arm_night": (),
+            "alarm_disarm": (),
+        },
+        "valve": {"close_valve": (), "open_valve": (), "set_valve_position": ("position",)},
+        "siren": {"turn_on": (), "turn_off": ()},
+        "vacuum": {"start": (), "pause": (), "stop": (), "return_to_base": ()},
     }.items()
 }
+ALLOWED_SERVICES: dict[str, frozenset[str]] = {
+    domain: frozenset(services) for domain, services in SERVICE_PARAMS.items()
+}
+# The assistant whose exposure list the gateway reads (`homeassistant/expose_entity/list`).
+EXPOSE_ASSISTANT = "conversation"
 
 
 def _type(message: Any) -> Any:
@@ -129,6 +152,59 @@ def _allowed(payload: dict[str, Any]) -> bool:
         services = ALLOWED_SERVICES.get(_str(payload.get("domain")), frozenset())
         return _str(payload.get("service")) in services
     return _str(kind) in ALLOWED_TYPES
+
+
+def _exposed(hass: HomeAssistant, entity_id: str) -> bool:
+    """Exposed to Assist. Without HA's exposure data (it cannot be known) it is not.
+
+    Only for an entity that exists: asking HA about any other id would store it.
+    """
+    if hass.states.get(entity_id) is None:
+        return False
+    try:
+        return async_should_expose(hass, EXPOSE_ASSISTANT, entity_id) is True
+    except Exception:  # noqa: BLE001 — unknown exposure fails closed
+        return False
+
+
+def _service_call(hass: HomeAssistant, payload: dict[str, Any]) -> dict[str, Any] | None:
+    """The `call_service` rebuilt with only what is allowed, or None if it is not allowed.
+
+    One entity, of the service's domain, exposed to Assist, in `target.entity_id`; and in
+    `service_data` only the parameters of that service. The command HA gets is built here,
+    so no other key of the gateway's payload reaches HA.
+    """
+    domain = _str(payload.get("domain"))
+    service = _str(payload.get("service"))
+    params = SERVICE_PARAMS.get(domain, {}).get(service)
+    if params is None:
+        return None
+    target = payload.get("target")
+    if not isinstance(target, dict) or set(target) != {"entity_id"}:
+        return None
+    entity_id = target["entity_id"]
+    if (
+        not isinstance(entity_id, str)
+        or not valid_entity_id(entity_id)
+        or entity_id.split(".", 1)[0] != domain
+        or not _exposed(hass, entity_id)
+    ):
+        return None
+    data = payload.get("service_data", {})
+    if data is None:
+        data = {}
+    if not isinstance(data, dict) or not set(data) <= params:
+        return None
+    command: dict[str, Any] = {
+        "id": payload.get("id"),
+        "type": "call_service",
+        "domain": domain,
+        "service": service,
+        "target": {"entity_id": entity_id},
+    }
+    if data:
+        command["service_data"] = dict(data)
+    return command
 
 
 class HaTunnel:
@@ -189,6 +265,12 @@ class HaTunnel:
         if not _allowed(payload):
             await self._reject(payload)
             return
+        if payload.get("type") == "call_service":
+            command = _service_call(self._hass, payload)
+            if command is None:
+                await self._reject(payload)
+                return
+            payload = command
         ws = self._ha_ws
         text = json.dumps(payload)
         _LOGGER.debug(
