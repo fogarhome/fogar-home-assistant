@@ -28,7 +28,9 @@ CHAT_PATH = "/v1/chat/completions"
 # another 120 s for the conversation to become free: `sock_read` (300 s without a single byte,
 # reset by every chunk) sits above that and never cuts a live stream. `total` is only the
 # ceiling for a gateway that trickles forever: it must not cut a normal long answer.
-REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=900, sock_read=300)
+# `sock_connect`: this timeout replaces the session's, so without it an unreachable gateway
+# (packets dropped) would leave Assist waiting for the kernel's SYN retries (~2 min).
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=900, sock_connect=10, sock_read=300)
 # Characters of one answer: far above anything Assist says; past it, the answer is an error.
 MAX_ANSWER_CHARS = 100_000
 
