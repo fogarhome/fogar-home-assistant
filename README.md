@@ -47,7 +47,7 @@ gh attestation verify fogar.zip -R fogarhome/fogar-home-assistant --signer-repo 
 ## Pairing
 
 1. If the gateway is on your network, it shows up under *Settings → Devices & services → Discovered*: select *Configure* and go to step 3. A gateway running in Docker only announces itself with `MDNS_ANNOUNCE=on` and host networking; otherwise use step 2.
-2. Otherwise, go to *Add integration → Fogar* and type the gateway address: `host`, `host:port` or `https://…`. Without a scheme, the integration tries `https://` first and then `http://`, on port 8004 by default.
+2. Otherwise, go to *Add integration → Fogar* and type the gateway address: `host`, `host:port` or `https://…`. Without a scheme, the integration tries `https://` first and then `http://`, on port 8004 by default. If the `https://` address answers with a certificate that is not valid, pairing stops there instead of trying `http://`: check the address, or type `http://` yourself if the gateway really has no encryption. Over `http://` to another machine, the pairing step says so before asking for the code, and Home Assistant keeps a repair issue open while the address stays `http://`.
 3. On the gateway, open a pairing code with `fogar-gw pair --type ha` (or from the web panel) and type it in Home Assistant.
 
 `fogar-gw pair --type ha` proposes the permissions the integration needs: `conversations:read`, `conversations:write`, `home:read`, `homeassistant:bridge` and `home:announce`. `home:announce` is optional: without it, everything works except `fogar.announce`. It never asks for `home:control`: it only carries traffic, and control is decided by the gateway.
@@ -70,7 +70,7 @@ You can add more than one gateway: each one is a separate entry with its own dev
 
 Only one Home Assistant can hold a gateway's bridge at a time. If another one is connected, Home Assistant shows a repair issue and retries every 5 minutes, getting in on its own once the other one is gone.
 
-If the gateway's IP address changes, Home Assistant does **not** update it by itself: the mDNS announcement is not authenticated, and if it could change the stored address, anyone on your network could walk off with the integration's credential. To change it, add the integration again and type the new address: the gateway is recognised by its `gateway_id` and the existing entry's address is updated, without pairing again. With a gateway older than 5.2, delete the entry and add it again. Better still, give the gateway a fixed IP address.
+If the gateway's IP address changes, Home Assistant does **not** update it by itself: the mDNS announcement is not authenticated, and if it could change the stored address, anyone on your network could walk off with the integration's credential. To change it, add the integration again, type the new address and a new pairing code: the gateway is recognised by its `gateway_id` and the existing entry's address is updated. The code is asked for so that the stored credential never goes to whatever answers at the new address. With a gateway older than 5.2, delete the entry and add it again. Better still, give the gateway a fixed IP address.
 
 `fogar.announce` sends each device's announcement through the gateway it belongs to.
 

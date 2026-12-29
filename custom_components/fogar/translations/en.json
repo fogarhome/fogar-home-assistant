@@ -10,7 +10,14 @@
       },
       "pair": {
         "title": "Pair with {gateway}",
-        "description": "Open a pairing code on the gateway (`fogar-gw pair` or the web panel) and type it here.",
+        "description": "Gateway at `{url}`. Open a pairing code on the gateway (`fogar-gw pair` or the web panel) and type it here.",
+        "data": {
+          "code": "Pairing code"
+        }
+      },
+      "pair_insecure": {
+        "title": "Pair with {gateway} without encryption",
+        "description": "Gateway at `{url}`, **over http, without encryption**: the code, the key Home Assistant uses to enter the gateway and Fogar's access to the home will travel in clear over your network, and anyone on it could read them or pose as the gateway. Check that this is the address of your gateway. If the gateway can serve https, close this window and add the integration again with an address that starts with `https://`. To go ahead, open a pairing code on the gateway (`fogar-gw pair` or the web panel) and type it here.",
         "data": {
           "code": "Pairing code"
         }
@@ -23,14 +30,18 @@
       "code_format": "The code has 6 digits.",
       "invalid_code": "Invalid, expired or already used code. If you are sure it was right, open a new one.",
       "gateway_too_old": "The gateway is older than Fogar 5.0. Update the gateway and try again.",
-      "missing_bridge_scope": "The code does not grant the bridge permission. Open it with `fogar-gw pair --type ha` and try again."
+      "missing_bridge_scope": "The code does not grant the bridge permission. Open it with `fogar-gw pair --type ha` and try again.",
+      "tls_error": "The address answered with a certificate that is not valid ({error}). Fogar did not try it without encryption. Check the address and the gateway's certificate.",
+      "https_required": "This gateway is set up over https: type its new address starting with `https://`. A new pairing code is asked for and the existing entry is updated."
     },
     "abort": {
       "reauth_successful": "Paired again.",
       "no_gateway_id": "This Fogar gateway is older than 5.2; add it by typing its address.",
       "cannot_connect": "Could not reach the gateway ({error}).",
       "not_fogar": "The announced address does not answer as that Fogar gateway ({error}).",
-      "already_configured": "This Fogar gateway is already set up."
+      "already_configured": "This Fogar gateway is already set up.",
+      "address_updated": "The gateway's address was updated.",
+      "already_in_progress": "This gateway is already being set up: finish or close the other setup first."
     },
     "flow_title": "{name}"
   },
@@ -60,6 +71,10 @@
     "bridge_taken": {
       "title": "Another Home Assistant is connected to this Fogar gateway",
       "description": "Another Home Assistant is connected to this Fogar gateway. Only one can be: remove the other one, or pair this one again with `fogar-gw pair --type ha` (it replaces the previous one). This integration retries every 5 minutes and connects by itself once the other one is gone."
+    },
+    "insecure_transport": {
+      "title": "Fogar talks to its gateway without encryption",
+      "description": "This Home Assistant reaches the Fogar gateway at `{url}` over http. The key Home Assistant uses to enter the gateway and Fogar's access to the home travel in clear over the network: anyone on it can read them or pose as the gateway. Turn on https on the gateway (for example, `fogar-gw access setup` over Tailscale) and add the integration again with an address that starts with `https://` and a new pairing code: the existing entry is updated. Or keep both on a network you trust."
     }
   },
   "services": {

@@ -17,7 +17,9 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import FogarConfigEntry
+from .api import read_json
 from .const import CONF_GATEWAY_NAME, CONF_TOKEN, CONF_URL, DOMAIN
+from .ha_user import async_may_control
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,7 +28,11 @@ CHAT_PATH = "/v1/chat/completions"
 # another 120 s for the conversation to become free: `sock_read` (300 s without a single byte,
 # reset by every chunk) sits above that and never cuts a live stream. `total` is only the
 # ceiling for a gateway that trickles forever: it must not cut a normal long answer.
-REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=900, sock_read=300)
+# `sock_connect`: this timeout replaces the session's, so without it an unreachable gateway
+# (packets dropped) would leave Assist waiting for the kernel's SYN retries (~2 min).
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=900, sock_connect=10, sock_read=300)
+# Characters of one answer: far above anything Assist says; past it, the answer is an error.
+MAX_ANSWER_CHARS = 100_000
 
 # Short messages (es, en) for the gateway's stable error codes (§13/§17 of client-protocol.md).
 _TIMEOUT = ("Fogar tardó demasiado en responder.", "Fogar took too long to answer.")
@@ -52,6 +58,7 @@ _PAIR_AGAIN = (
     "Fogar does not recognise Home Assistant: it has to be paired again.",
 )
 _UNREACHABLE = ("No se pudo alcanzar el gateway de Fogar.", "Could not reach the Fogar gateway.")
+_NOT_ALLOWED = ("No tienes permiso para pedirle cosas a Fogar.", "You are not allowed to ask Fogar for things.")
 
 
 class _StreamError(Exception):
@@ -111,7 +118,11 @@ class FogarConversationEntity(
         user_input: conversation.ConversationInput,
         chat_log: conversation.ChatLog,
     ) -> conversation.ConversationResult:
-        error = await self._ask(user_input.text, chat_log)
+        if await async_may_control(self.hass, user_input.context.user_id):
+            error = await self._ask(user_input.text, chat_log)
+        else:
+            _LOGGER.warning("Fogar: sentence from a user without control permission, not sent")
+            error = _NOT_ALLOWED
         if error is not None:
             es, en = error
             response = intent.IntentResponse(language=user_input.language)
@@ -135,6 +146,7 @@ class FogarConversationEntity(
         """
         yield {"role": "assistant"}
         spoke = False
+        said = 0
         async for raw in resp.content:
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
@@ -162,6 +174,10 @@ class FogarConversationEntity(
                 raise _StreamError(_INTERNAL)
             if isinstance(content, str) and content:
                 spoke = True
+                said += len(content)
+                if said > MAX_ANSWER_CHARS:
+                    _LOGGER.warning("Fogar: /v1 answer too long, cut")
+                    raise _StreamError(_INTERNAL)
                 yield {"content": content}
         # EOF without `[DONE]`: the answer is truncated, like a network cut.
         _LOGGER.warning("Fogar: /v1 stream closed before finishing")
@@ -195,8 +211,8 @@ class FogarConversationEntity(
                         pass
                     return None
                 try:
-                    body = await resp.json(content_type=None)
-                except (aiohttp.ContentTypeError, ValueError):
+                    body = await read_json(resp)
+                except (ValueError, RecursionError):
                     body = None
         except _StreamError as err:
             return err.message
@@ -210,7 +226,7 @@ class FogarConversationEntity(
                 content = body["choices"][0]["message"]["content"]
             except (KeyError, IndexError, TypeError):
                 content = None
-            if not isinstance(content, str):
+            if not isinstance(content, str) or len(content) > MAX_ANSWER_CHARS:
                 _LOGGER.warning("Fogar: /v1 answer with unexpected format")
                 return _INTERNAL
             chat_log.async_add_assistant_content_without_tools(

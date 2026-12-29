@@ -26,7 +26,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import REQUEST_TIMEOUT
+from .api import MAX_BODY_BYTES, REQUEST_TIMEOUT, read_json
 from .const import BACKOFF_INITIAL, BACKOFF_MAX, CONF_CLIENT_ID, CONF_TOKEN, CONF_URL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,6 +36,10 @@ MAX_ANNOUNCE_LENGTH = 1000  # §18: the gateway rejects longer ones (422 `invali
 EVENTS_PATH = "/events"
 # Slow fallback: new devices arrive sooner through the events.
 DEVICES_REFRESH = timedelta(minutes=15)
+# An SSE event (its lines up to the blank one) bigger than this is skipped without keeping it.
+MAX_EVENT_BYTES = 1024 * 1024
+# `id:` longer than this, or with a control character, is ignored (it goes back in a header).
+MAX_EVENT_ID = 256
 # The gateway sends `: ping` every ~15 s: nothing for 60 s means the connection is dead.
 EVENTS_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=60)
 
@@ -88,8 +92,8 @@ class FogarHome:
             ) as resp:
                 if resp.status != 200:
                     raise UpdateFailed(f"GET {DEVICES_PATH}: {resp.status}")
-                data = await resp.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+                data = await read_json(resp)
+        except (aiohttp.ClientError, TimeoutError, ValueError, RecursionError) as err:
             raise UpdateFailed(f"GET {DEVICES_PATH}: {type(err).__name__}") from err
         if not isinstance(data, list):
             raise UpdateFailed(f"GET {DEVICES_PATH}: unexpected response")
@@ -113,8 +117,8 @@ class FogarHome:
                 if resp.status == 202:
                     return
                 try:
-                    body = await resp.json(content_type=None)
-                except ValueError:
+                    body = await read_json(resp)
+                except (ValueError, RecursionError):
                     body = None
                 status = resp.status
         except (aiohttp.ClientError, TimeoutError) as err:
@@ -189,15 +193,50 @@ class FogarHome:
                 backoff = min(backoff * 2, BACKOFF_MAX)
 
     async def _read(self, resp: aiohttp.ClientResponse) -> None:
-        """Read the SSE: each `id:`/`data:` block ends with a blank line."""
+        """Read the SSE: each `id:`/`data:` block ends with a blank line.
+
+        An event over `MAX_EVENT_BYTES` is skipped as it arrives (never held whole) and its `id`
+        still counts: reconnecting would only replay it.
+        """
         event_id: str | None = None
         data: list[str] = []
-        buffer = b""
+        line = bytearray()  # the line being read
+        too_long = False  # that line passed the limit: the rest of it is dropped
+        size = 0  # bytes of the event being read
+        skip = False  # the event being read passed the limit
         # No `readline`: aiohttp fails on lines over 128 KiB (a long message).
         async for chunk in resp.content.iter_any():
-            *lines, buffer = (buffer + chunk).split(b"\n")
-            for raw in lines:
-                event_id, data = self._line(raw, event_id, data)
+            for n, piece in enumerate(chunk.split(b"\n")):
+                if n:  # a line ended before this piece
+                    raw = None if too_long else bytes(line)
+                    line, too_long = bytearray(), False
+                    event_id, data, size, skip = self._end_line(raw, event_id, data, size, skip)
+                if not too_long:
+                    line += piece
+                    if len(line) > MAX_EVENT_BYTES:
+                        line, too_long = bytearray(), True
+
+    def _end_line(
+        self, raw: bytes | None, event_id: str | None, data: list[str], size: int, skip: bool
+    ) -> tuple[str | None, list[str], int, bool]:
+        """One whole SSE line (`None`: too long, dropped); return (`id`, `data`, size, skip)."""
+        if raw is None:
+            skip = True
+        elif not skip:
+            size += len(raw)
+            skip = size > MAX_EVENT_BYTES
+        if raw is not None and not skip:
+            event_id, data = self._line(raw, event_id, data)
+            return event_id, data, size if data or event_id is not None else 0, False
+        # Too big: its data is dropped, its `id` kept, and it ends at its blank line.
+        if raw is not None and raw.startswith(b"id:"):
+            event_id, _ = self._line(raw, event_id, [])
+        elif raw is not None and not raw.rstrip(b"\r"):
+            _LOGGER.warning("%s: event too big, skipped", EVENTS_PATH)
+            if event_id is not None:
+                self._last_event_id = event_id
+            return None, [], 0, False
+        return event_id, [], size, True
 
     def _line(
         self, raw: bytes, event_id: str | None, data: list[str]
@@ -205,7 +244,10 @@ class FogarHome:
         """One SSE line; return the block's `id` and accumulated `data`."""
         line = raw.decode(errors="replace").rstrip("\r")
         if line.startswith("id:"):
-            return line[3:].strip(), data
+            value = line[3:].strip()
+            if len(value) > MAX_EVENT_ID or not value.isprintable():
+                return event_id, data  # it could not go back in `Last-Event-ID`
+            return value, data
         if line.startswith("data:"):
             data.append(line[5:].removeprefix(" "))
         elif not line:

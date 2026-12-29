@@ -12,7 +12,9 @@ from types import SimpleNamespace
 import pytest
 from aiohttp import web
 
+from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
 from custom_components.fogar import bridge as bridge_module
 from custom_components.fogar import tunnel as tunnel_module
@@ -180,9 +182,21 @@ ALLOWED = [
         "service_data": {"brightness_pct": 50},
         "target": {"entity_id": "light.sala"},
     },
-    {"type": "call_service", "domain": "vacuum", "service": "return_to_base"},
+    {
+        "type": "call_service",
+        "domain": "vacuum",
+        "service": "return_to_base",
+        "target": {"entity_id": "vacuum.robot"},
+    },
 ]
 DENIED = [
+    {"type": "call_service", "domain": "vacuum", "service": "return_to_base"},  # no target
+    {  # not exposed to Assist
+        "type": "call_service",
+        "domain": "light",
+        "service": "turn_on",
+        "target": {"entity_id": "light.cocina"},
+    },
     {"type": "config/entity_registry/update", "entity_id": "light.sala"},
     {"type": "call_service", "domain": "vacuum", "service": "send_command"},
     {"type": "config/auth/create", "name": "x"},
@@ -201,9 +215,17 @@ DENIED = [
 ]
 
 
+async def _expose(hass: HomeAssistant, *entity_ids: str) -> None:
+    assert await async_setup_component(hass, "homeassistant", {})
+    for entity_id in (*entity_ids, "light.cocina"):
+        hass.states.async_set(entity_id, "off")
+        async_expose_entity(hass, "conversation", entity_id, entity_id in entity_ids)
+
+
 async def test_allowed_orders_reach_ha(
     hass: HomeAssistant, gateway, ha, make_bridge
 ) -> None:
+    await _expose(hass, "light.sala", "vacuum.robot")
     bridge = make_bridge(gateway)
     await _next(gateway)  # ha_ws_opened
     for n, order in enumerate(ALLOWED, 1):
@@ -223,6 +245,7 @@ async def test_orders_outside_the_whitelist_never_reach_ha(
     make_bridge,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    await _expose(hass)
     bridge = make_bridge(gateway)
     await _next(gateway)  # ha_ws_opened
     for n, order in enumerate(DENIED, 1):

@@ -10,7 +10,14 @@
       },
       "pair": {
         "title": "Emparejar con {gateway}",
-        "description": "Abre un código de emparejamiento en el gateway (`fogar-gw pair` o el panel web) y escríbelo aquí.",
+        "description": "Gateway en `{url}`. Abre un código de emparejamiento en el gateway (`fogar-gw pair` o el panel web) y escríbelo aquí.",
+        "data": {
+          "code": "Código de emparejamiento"
+        }
+      },
+      "pair_insecure": {
+        "title": "Emparejar con {gateway} sin cifrar",
+        "description": "Gateway en `{url}`, **por http, sin cifrar**: el código, la clave con la que Home Assistant entra en el gateway y el acceso de Fogar a la casa viajarán en claro por tu red, y cualquiera en ella podría leerlos o hacerse pasar por el gateway. Comprueba que esta es la dirección de tu gateway. Si el gateway puede servir https, cierra esta ventana y vuelve a añadir la integración con una dirección que empiece por `https://`. Para seguir, abre un código de emparejamiento en el gateway (`fogar-gw pair` o el panel web) y escríbelo aquí.",
         "data": {
           "code": "Código de emparejamiento"
         }
@@ -23,14 +30,18 @@
       "code_format": "El código tiene 6 cifras.",
       "invalid_code": "Código inválido, caducado o ya usado. Si estás seguro de que era correcto, abre otro.",
       "gateway_too_old": "El gateway es anterior a Fogar 5.0. Actualízalo y vuelve a intentarlo.",
-      "missing_bridge_scope": "El código no da permiso para el puente. Ábrelo con `fogar-gw pair --type ha` e inténtalo de nuevo."
+      "missing_bridge_scope": "El código no da permiso para el puente. Ábrelo con `fogar-gw pair --type ha` e inténtalo de nuevo.",
+      "tls_error": "La dirección respondió con un certificado que no es válido ({error}). Fogar no la ha probado sin cifrar. Revisa la dirección y el certificado del gateway.",
+      "https_required": "Este gateway está configurado con https: escribe su dirección nueva empezando por `https://`. Se pedirá un código nuevo y se actualizará la entrada que ya tienes."
     },
     "abort": {
       "reauth_successful": "Emparejado de nuevo.",
       "no_gateway_id": "Este gateway de Fogar es anterior a la 5.2; añádelo escribiendo su dirección.",
       "cannot_connect": "No se llega al gateway ({error}).",
       "not_fogar": "La dirección anunciada no responde como ese gateway de Fogar ({error}).",
-      "already_configured": "Este gateway de Fogar ya está configurado."
+      "already_configured": "Este gateway de Fogar ya está configurado.",
+      "address_updated": "Se ha actualizado la dirección del gateway.",
+      "already_in_progress": "Este gateway ya se está configurando: termina o cierra primero la otra configuración."
     },
     "flow_title": "{name}"
   },
@@ -60,6 +71,10 @@
     "bridge_taken": {
       "title": "Otro Home Assistant está conectado a este gateway de Fogar",
       "description": "Otro Home Assistant está conectado a este gateway de Fogar. Solo puede haber uno: quita el otro o vuelve a emparejar este con `fogar-gw pair --type ha` (sustituye al anterior). Esta integración reintenta cada 5 minutos y entra sola cuando el otro desaparezca."
+    },
+    "insecure_transport": {
+      "title": "Fogar habla con su gateway sin cifrar",
+      "description": "Este Home Assistant llega al gateway de Fogar en `{url}` por http. La clave con la que Home Assistant entra en el gateway y el acceso de Fogar a la casa viajan en claro por la red: cualquiera en ella puede leerlos o hacerse pasar por el gateway. Activa https en el gateway (por ejemplo, `fogar-gw access setup` con Tailscale) y vuelve a añadir la integración con una dirección que empiece por `https://` y un código nuevo: se actualiza la entrada que ya tienes. O mantén los dos en una red de confianza."
     }
   },
   "services": {

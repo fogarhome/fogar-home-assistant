@@ -39,7 +39,7 @@ from .const import (
     REPLACED_RETRY_S,
     SIGNAL_CONNECTION_CHANGED,
 )
-from .tunnel import TUNNEL_CLOSED, HaTunnel
+from .tunnel import MAX_FRAME_BYTES, TUNNEL_CLOSED, HaTunnel
 
 if TYPE_CHECKING:
     from .home import FogarHome
@@ -76,6 +76,7 @@ class FogarBridge:
         self.gateway_info: dict[str, Any] = {}
         # HA switch (issue #5): when off, there is no tunnel even though the bridge stays up.
         self.tunnel_enabled = True
+        self._switch_lock = asyncio.Lock()
         # Fogar devices and events (I4, `home.py`): set by `async_setup_entry`.
         self.home: FogarHome | None = None
         # Without an HA token provider there is no tunnel.
@@ -93,18 +94,22 @@ class FogarBridge:
         return self._tunnel.state if self.tunnel_enabled else "disabled"
 
     async def async_set_tunnel_enabled(self, enabled: bool) -> None:
-        """The switch: cuts the whole tunnel or reopens it. The bridge stays up."""
-        self.tunnel_enabled = enabled
-        ws = self._ws
-        if self._tunnel:
-            if not enabled:
-                # Stop first, so the notice cannot slip in between a message's parts.
-                await self._tunnel.stop()
-            if self.connected and ws is not None and not ws.closed:
-                if enabled:
-                    self._tunnel.start(ws.send_str)
-                else:
-                    await self._send_disabled(ws)
+        """The switch: cuts the whole tunnel or reopens it. The bridge stays up.
+
+        One change at a time: an "on" never runs in the middle of an "off".
+        """
+        async with self._switch_lock:
+            self.tunnel_enabled = enabled
+            ws = self._ws
+            if self._tunnel:
+                if not enabled:
+                    # Stop first, so the notice cannot slip in between a message's parts.
+                    await self._tunnel.stop()
+                if self.connected and ws is not None and not ws.closed:
+                    if enabled:
+                        self._tunnel.start(ws.send_str)
+                    else:
+                        await self._send_disabled(ws)
         async_dispatcher_send(self._hass, self.signal)
 
     async def _send_disabled(self, ws: aiohttp.ClientWebSocketResponse) -> None:
@@ -144,6 +149,8 @@ class FogarBridge:
                 await self._task
             except asyncio.CancelledError:
                 pass
+            except Exception as err:  # noqa: BLE001 - a failed bridge must still unload
+                _LOGGER.error("The bridge ended with an error: %s", type(err).__name__)
             self._task = None
         if self._ws and not self._ws.closed:
             await self._ws.close()
@@ -162,7 +169,8 @@ class FogarBridge:
             close_code: int | None = None
             try:
                 async with session.ws_connect(
-                    self._url, heartbeat=HEARTBEAT_S, max_msg_size=0
+                    # The gateway's frames are under 1 MiB (§17): anything far bigger is not read.
+                    self._url, heartbeat=HEARTBEAT_S, max_msg_size=2 * MAX_FRAME_BYTES
                 ) as ws:
                     self._ws = ws
                     await ws.send_str(json.dumps(self._handshake()))
@@ -250,7 +258,7 @@ class FogarBridge:
             if msg.type is aiohttp.WSMsgType.TEXT:
                 try:
                     data = json.loads(msg.data)
-                except ValueError:
+                except (ValueError, RecursionError):  # RecursionError: nested too deep
                     _LOGGER.debug("Non-JSON message from the gateway, ignored")
                     continue
                 await self._handle(ws, data)
@@ -279,7 +287,10 @@ class FogarBridge:
                 # Without this notice the gateway would treat the home as disconnected, not cut off.
                 await self._send_disabled(ws)
         elif kind == "ha_ws" and self._tunnel and isinstance(data.get("payload"), dict):
-            await self._tunnel.to_ha(data["payload"])
+            if self.tunnel_enabled:  # cut: nothing reaches HA, whatever the tunnel task is doing
+                await self._tunnel.to_ha(data["payload"])
+            else:
+                await self._tunnel.unavailable(data["payload"], ws.send_str)
         else:
             # I4: the Fogar → HA channel comes in here.
             _LOGGER.debug("Unhandled message from the gateway: %s", kind)

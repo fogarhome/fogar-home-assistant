@@ -8,11 +8,12 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN
+from .ha_user import async_may_control
 from .home import MAX_ANNOUNCE_LENGTH, AnnounceError, FogarHome
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,6 +45,8 @@ _ERRORS = {
 
 async def _async_announce(call: ServiceCall) -> None:
     hass = call.hass
+    if not await async_may_control(hass, call.context.user_id):
+        raise Unauthorized(context=call.context)
     if not hass.config_entries.async_loaded_entries(DOMAIN):
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_loaded")
     registry = dr.async_get(hass)
@@ -51,7 +54,7 @@ async def _async_announce(call: ServiceCall) -> None:
 
     # There may be several gateways: each device goes through its own entry's gateway.
     targets: list[tuple[FogarHome, str, str]] = []  # (gateway, Fogar id, name)
-    for ha_id in call.data[ATTR_DEVICE_ID]:
+    for ha_id in dict.fromkeys(call.data[ATTR_DEVICE_ID]):  # the same device twice speaks once
         device = registry.async_get(ha_id)
         fogar_id = next((i for d, i in device.identifiers if d == DOMAIN), None) if device else None
         home = None

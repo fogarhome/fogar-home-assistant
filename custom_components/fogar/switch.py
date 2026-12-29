@@ -7,12 +7,13 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import FogarConfigEntry
-from .const import CONF_TUNNEL_ENABLED, DOMAIN
+from .const import CONF_HA_USER_ID, CONF_TUNNEL_ENABLED, DOMAIN
 
 
 async def async_setup_entry(
@@ -48,6 +49,12 @@ class FogarTunnelSwitch(SwitchEntity):
         await self._set(False)
 
     async def _set(self, enabled: bool) -> None:
+        # The switch is the home's cut against the gateways: no gateway turns it (its own or another's).
+        user_id = self._context.user_id if self._context else None
+        if user_id and user_id in {
+            e.data.get(CONF_HA_USER_ID) for e in self.hass.config_entries.async_entries(DOMAIN)
+        }:
+            raise Unauthorized(context=self._context)
         # Stored in the entry options rather than with RestoreEntity: it is known before the
         # bridge starts, so the tunnel never opens, not even briefly, after restarting while off.
         self.hass.config_entries.async_update_entry(

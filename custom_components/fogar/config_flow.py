@@ -8,9 +8,15 @@ from typing import Any
 
 from urllib.parse import urlsplit
 
+import aiohttp
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    SOURCE_IGNORE,
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+)
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
@@ -23,6 +29,7 @@ from .api import (
     async_pair,
     clean_code,
     describe_error,
+    is_insecure,
     url_candidates,
 )
 from .const import (
@@ -48,6 +55,8 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         self._url: str | None = None
+        # Manual flow: the entry of the same gateway whose address is being changed.
+        self._moving: ConfigEntry | None = None
         self._gateway_name: str = "Fogar"
 
     async def async_step_user(
@@ -72,6 +81,11 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                         )
                         reasons.append(f"{url}: {describe_error(err)}")
                         _LOGGER.warning("Fogar setup: %s → %s", url, describe_error(err))
+                        if isinstance(err.__cause__, aiohttp.ClientConnectorCertificateError):
+                            # Something answered with TLS and a certificate that is not valid:
+                            # never retry the same address without encryption.
+                            errors["base"] = "tls_error"
+                            break
                     else:
                         errors = {}
                         break
@@ -79,7 +93,29 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                 if info.gateway_id:
                     # Same `unique_id` as discovery uses: it is not offered again.
                     await self.async_set_unique_id(info.gateway_id)
-                    self._abort_if_unique_id_configured(updates={CONF_URL: url})
+                    moving = self.hass.config_entries.async_entry_for_domain_unique_id(
+                        DOMAIN, info.gateway_id
+                    )
+                    if moving is not None and moving.source == SOURCE_IGNORE:
+                        moving = None  # an ignored gateway is set up from scratch
+                    if moving is not None and moving.data[CONF_URL] == url:
+                        return self.async_abort(reason="already_configured")
+                    if (
+                        moving is not None
+                        and urlsplit(moving.data[CONF_URL]).scheme == "https"
+                        and urlsplit(url).scheme != "https"
+                    ):
+                        # An https gateway does not move to http: that would be the attacker's
+                        # move, not the owner's.
+                        return self.async_show_form(
+                            step_id="user",
+                            data_schema=STEP_USER_SCHEMA,
+                            errors={"base": "https_required"},
+                            description_placeholders={"error": ""},
+                        )
+                    # A new address for a gateway already set up: only with a new code. The
+                    # stored token never goes to whoever answers there.
+                    self._moving = moving
                 else:
                     # Gateway older than 5.2, without a stable id: at least not the same URL twice
                     # (two entries on the same gateway would kick each other out with 4201).
@@ -138,15 +174,29 @@ class FogarConfigFlow(ConfigFlow, domain=DOMAIN):
                                 # data_updates: keeps the rest of the entry (the "Fogar" user id).
                                 self._get_reauth_entry(), data_updates=data
                             )
+                        # The entry may have been deleted while the code was being typed.
+                        if self._moving is not None and (
+                            moving := self.hass.config_entries.async_get_entry(self._moving.entry_id)
+                        ):
+                            return self.async_update_reload_and_abort(
+                                moving, data_updates=data, reason="address_updated"
+                            )
                         return self.async_create_entry(
                             title=pairing.gateway_name, data=data
                         )
         return self.async_show_form(
-            step_id="pair",
+            # Over http the step says so: the code and the token would travel in clear.
+            step_id="pair_insecure" if is_insecure(self._url) else "pair",
             data_schema=STEP_PAIR_SCHEMA,
             errors=errors,
-            description_placeholders={"gateway": self._gateway_name, "error": reason},
+            description_placeholders={
+                "gateway": self._gateway_name,
+                "url": self._url,
+                "error": reason,
+            },
         )
+
+    async_step_pair_insecure = async_step_pair
 
     async def async_step_zeroconf(
         self, discovery_info: ZeroconfServiceInfo
